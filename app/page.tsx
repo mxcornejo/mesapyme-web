@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { crearSolicitud } from "@/lib/model";
+import { avanzar, crearSolicitud, type Caso } from "@/lib/model";
 
-type Solicitud = ReturnType<typeof crearSolicitud>;
+type Solicitud = Caso;
 const clave = "mesapyme.solicitudes.v1";
 
 function leer(): Solicitud[] {
@@ -42,6 +42,26 @@ export default function Portal() {
     }
   }
 
+  function gestionar(event: FormEvent<HTMLFormElement>, id: number) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const datos = new FormData(form);
+    const boton = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement;
+    try {
+      const actuales = leer();
+      const caso = actuales.find(item => item.id === id);
+      if (!caso) throw new Error("Solicitud no encontrada.");
+      const actualizado = avanzar(caso, boton.value, String(datos.get("detalle") ?? ""), String(datos.get("solucion") ?? ""));
+      const nuevos = actuales.map(item => item.id === id ? actualizado : item);
+      localStorage.setItem(clave, JSON.stringify(nuevos));
+      setCasos(nuevos);
+      setMensaje("Solicitud #" + id + " · " + actualizado.estado);
+      form.reset();
+    } catch (error) {
+      setMensaje(error instanceof Error ? error.message : "No se pudo actualizar.");
+    }
+  }
+
   return <main>
     <h1>Mis solicitudes</h1>
     <p>Demostración local. Registra un caso con datos ficticios.</p>
@@ -69,6 +89,15 @@ export default function Portal() {
         <summary>#{caso.id} · {caso.titulo} · {caso.estado}</summary>
         <p>{caso.categoria} · Prioridad {caso.prioridad}</p>
         <p>{new Date(caso.fecha).toLocaleString("es-CL")}<br />{caso.descripcion}</p>
+        {caso.responsable && <p>Responsable: {caso.responsable}</p>}
+        {!!caso.historial?.length && <><h3>Historial de atención</h3><ol>{caso.historial.map((paso, i) =>
+          <li key={i}>{new Date(paso.fecha).toLocaleString("es-CL")} · {paso.accion} {paso.detalle}</li>)}</ol></>}
+        {caso.estado !== "Cerrada" && <form key={caso.estado} onSubmit={event => gestionar(event, caso.id)}>
+          {caso.estado === "Nueva" && <><label>Técnico responsable<Input required name="detalle" maxLength={100}/></label><Button value="Asignar">Asignar</Button></>}
+          {caso.estado === "Asignada" && <Button value="Atender">Iniciar atención</Button>}
+          {caso.estado === "En atención" && <><label>Diagnóstico<Textarea required name="detalle"/></label><label>Solución aplicada<Textarea required name="solucion"/></label><Button value="Resolver">Registrar solución</Button></>}
+          {caso.estado === "Resuelta" && <><Button value="Confirmar">Confirmar y cerrar</Button><label>Motivo de reapertura<Input name="detalle"/></label><Button value="Reabrir">Reabrir solicitud</Button></>}
+        </form>}
       </details>)}
     </section>
   </main>;
