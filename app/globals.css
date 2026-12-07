@@ -6,3 +6,4 @@
 [data-slot="select-trigger"] { width: 100%; background: white; color: inherit; justify-content: space-between; }
 [data-slot="select-content"] { min-width: var(--radix-select-trigger-width); background: white; color: #17324e; border: 1px solid #8c9caf; }
 [data-slot="select-item"][data-highlighted] { background: #e6efff; }
+.filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}.filtros select{width:100%;background:#fff;color:#17324e}details form{margin:14px 0}details h3{font-size:17px;margin:18px 0 8px}
