@@ -1,57 +1,39 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, CheckCheck, CheckCircle2, ChevronRight, CircleDot, ClipboardList, Download, Gauge,
-  Inbox, KeyRound, Laptop, LifeBuoy, MessageSquare, Play, Plus, RotateCcw, Search, Send, ShieldCheck, Undo2,
-  UserPlus, Wrench, X,
+  AlertTriangle, BellRing, CheckCircle2, ChevronRight, ClipboardList, Download, Inbox, LayoutDashboard, LifeBuoy, LogOut,
+  Plus, RotateCcw, Search, Settings2, ShieldCheck, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { avanzar, crearSolicitud, agregarComentario, filtrarCasos, exportarCsv, clasificar, type Caso } from "@/lib/model";
+import {
+  Encabezado, Estado, Persona, Prioridad, descargarCsv, fecha, fechaCorta, iniciales, guardar, guardarConfig, guardarSesion,
+  ir, leer, leerConfig, leerSesion, NOMBRES, type Configuracion, type Rol, type Sesion, type TituloRef,
+} from "@/components/piezas";
+import { MisSolicitudes } from "@/components/mis-solicitudes";
+import { NuevaSolicitud } from "@/components/nueva-solicitud";
+import { Detalle } from "@/components/detalle";
+import { Acceso, Alertas, Configuraciones, Resumen, SinPermiso, alertasPendientes } from "@/components/vistas-admin";
 
 /* ---------- Datos y utilidades ---------- */
 
 type Aviso = { texto: string; tipo: "ok" | "error" } | null;
-type Vista = { nombre: "lista" } | { nombre: "nueva" } | { nombre: "detalle"; id: number };
+type Vista = { nombre: "lista" | "nueva" | "acceso" | "resumen" | "categorias" | "alertas" } | { nombre: "detalle"; id: number };
 
-const CLAVE = "mesapyme.solicitudes.v1";
 const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"];
 const PRIORIDADES = ["Baja", "Media", "Alta", "Crítica"];
-const CATEGORIAS = [
-  { valor: "Accesos", icono: <KeyRound />, texto: "Cuentas, contraseñas y permisos" },
-  { valor: "Equipos", icono: <Laptop />, texto: "Computadores, impresoras y periféricos" },
-];
-const PASOS: Record<string, [string, string]> = {
-  Nueva: ["Asignar un responsable", "Indica qué técnico atenderá este caso."],
-  Asignada: ["Iniciar la atención", "El responsable puede comenzar a revisar la solicitud."],
-  "En atención": ["Registrar la solución", "Describe la causa encontrada y qué se hizo para resolverla."],
-  Resuelta: ["Confirmar la solución", "Revisa la solución. Si el problema sigue, reabre el caso explicando por qué."],
-  Cerrada: ["Caso cerrado", "La atención terminó. El historial y la conversación quedan disponibles para consulta."],
-};
-const ACCIONES: Record<string, string> = {
-  Asignar: "Responsable asignado", Atender: "Atención iniciada", Resolver: "Solución registrada",
-  Reabrir: "Solicitud reabierta", Confirmar: "Cierre confirmado", Clasificar: "Prioridad clasificada",
-};
-
-const leer = (): Caso[] => JSON.parse(localStorage.getItem(CLAVE) ?? "[]");
-const guardar = (casos: Caso[]) => localStorage.setItem(CLAVE, JSON.stringify(casos));
-const fecha = (iso: string) => new Date(iso).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" });
-const fechaCorta = (iso: string) => new Date(iso).toLocaleDateString("es-CL", { day: "numeric", month: "short" });
-const iniciales = (nombre: string) => nombre.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase()).join("");
-const prioridadDe = (impacto: number, urgencia: number) => {
-  const p = impacto * urgencia;
-  return p >= 9 ? "Crítica" : p >= 6 ? "Alta" : p >= 3 ? "Media" : "Baja";
-};
+const RUTAS: Record<string, Vista["nombre"]> = { "#/mis-solicitudes": "lista", "#/nueva": "nueva", "#/acceso": "acceso", "#/resumen": "resumen", "#/categorias": "categorias", "#/alertas": "alertas" };
+const SOLO_ADMIN = ["resumen", "categorias", "alertas"];
+const TITULOS: Record<string, string> = { resumen: "Resumen de soporte", categorias: "Categorías y plazos", alertas: "Alertas y seguimiento" };
 
 function leerVista(): Vista {
   const hash = window.location.hash;
-  if (hash === "#/nueva") return { nombre: "nueva" };
+  if (RUTAS[hash]) return { nombre: RUTAS[hash] } as Vista;
   const m = hash.match(/^#\/solicitud\/(\d+)$/);
   return m ? { nombre: "detalle", id: Number(m[1]) } : { nombre: "lista" };
 }
-const ir = (hash: string) => { window.location.hash = hash; };
 
 /** Casos de ejemplo con nombres ficticios, creados con las mismas reglas del modelo. */
 function ejemplos(): Caso[] {
@@ -68,42 +50,22 @@ function ejemplos(): Caso[] {
   c3 = clasificar(c3, 3, 2, "Afecta el trabajo diario del área de ventas", "Diego Soto", hace(2, -2));
   c3 = avanzar(c3, "Atender", "", "", hace(1));
   c3 = { ...c3, comentarios: agregarComentario([], "Ana Pérez", "El problema comenzó después de la última actualización.", hace(1, -1)) };
-  c3 = { ...c3, comentarios: agregarComentario(c3.comentarios ?? [], "Diego Soto", "Revisaré los registros del equipo y la temperatura del procesador.", hace(1, -2)) };
+  c3 = { ...c3, comentarios: agregarComentario(c3.comentarios ?? [], "Diego Soto", "Revisé los registros del equipo. ¿Me indicas qué planillas abres cuando ocurre y su tamaño aproximado?", hace(1, -2)) };
   let c4: Caso = crearSolicitud("Restablecer la contraseña del sistema de ventas", "La cuenta quedó bloqueada tras varios intentos y no puedo emitir boletas.", "Accesos", 4, hace(0, 5));
   c4 = clasificar(c4, 3, 3, "Bloquea la emisión de boletas", "Camila Rojas", hace(0, 4));
   c4 = avanzar(c4, "Asignar", "Camila Rojas", "", hace(0, 3));
   const c5 = crearSolicitud("No puedo ingresar al correo corporativo", "Al iniciar sesión aparece el mensaje “credenciales inválidas”, aunque la contraseña es correcta.", "Accesos", 5, hace(0, 1));
-  return [c5, c4, c3, c2, cerrado];
-}
-
-/* ---------- Piezas pequeñas ---------- */
-
-const Estado = ({ estado }: { estado: string }) => <span className="badge" data-estado={estado}>{estado}</span>;
-const Prioridad = ({ prioridad }: { prioridad: string }) => <span className="priority" data-prioridad={prioridad}>{prioridad}</span>;
-const Persona = ({ nombre }: { nombre?: string }) => nombre
-  ? <span className="person"><span className="avatar" aria-hidden="true">{iniciales(nombre)}</span>{nombre}</span>
-  : <span className="unassigned">Sin asignar</span>;
-
-function Campo({ etiqueta, ayuda, children, className = "" }: { etiqueta: string; ayuda?: string; children: ReactNode; className?: string }) {
-  return <label className={"field " + className}><span className="field-label">{etiqueta}</span>{children}{ayuda && <span className="field-hint">{ayuda}</span>}</label>;
-}
-
-function Encabezado({ titulo, migas, descripcion, acciones, etiquetas, tituloRef }: { titulo: ReactNode; migas: ReactNode; descripcion?: ReactNode; acciones?: ReactNode; etiquetas?: ReactNode; tituloRef: React.RefObject<HTMLHeadingElement | null> }) {
-  return <header className="page-head">
-    <div>
-      <nav className="crumbs" aria-label="Ruta">{migas}</nav>
-      <h1 ref={tituloRef} tabIndex={-1}>{titulo}</h1>
-      {etiquetas && <div className="tags">{etiquetas}</div>}
-      {descripcion && <p className="page-lede">{descripcion}</p>}
-    </div>
-    {acciones && <div className="page-actions">{acciones}</div>}
-  </header>;
+  // Ana Pérez es la identidad de demostración del rol Solicitante.
+  const de = (caso: Caso, solicitante: string): Caso => ({ ...caso, solicitante });
+  return [de(c5, "Ana Pérez"), de(c4, "Marta Gil"), de(c3, "Ana Pérez"), de(c2, "Ana Pérez"), de(cerrado, "Luis Muñoz")];
 }
 
 /* ---------- Portal ---------- */
 
 export default function Portal() {
   const [casos, setCasos] = useState<Caso[]>([]);
+  const [config, setConfig] = useState<Configuracion | null>(null);
+  const [sesion, setSesion] = useState<Sesion | null>(null);
   const [listo, setListo] = useState(false);
   const [vista, setVista] = useState<Vista>({ nombre: "lista" });
   const [aviso, setAviso] = useState<Aviso>(null);
@@ -114,6 +76,7 @@ export default function Portal() {
   const fallo = (error: unknown, porDefecto: string) => setAviso({ texto: error instanceof Error ? error.message : porDefecto, tipo: "error" });
 
   useEffect(() => {
+    setConfig(leerConfig()); setSesion(leerSesion());
     try { setCasos(leer()); }
     catch { setAviso({ texto: "No se pudieron cargar las solicitudes guardadas.", tipo: "error" }); }
     setListo(true);
@@ -128,7 +91,7 @@ export default function Portal() {
     if (primeraVista.current) { primeraVista.current = false; return; }
     window.scrollTo({ top: 0 });
     tituloRef.current?.focus({ preventScroll: true });
-  }, [vista]);
+  }, [vista, sesion]);
 
   useEffect(() => {
     if (!aviso) return;
@@ -149,8 +112,10 @@ export default function Portal() {
 
   function registrar(datos: FormData) {
     const anteriores = leer();
-    const caso = crearSolicitud(String(datos.get("titulo")), String(datos.get("descripcion")),
-      String(datos.get("categoria")), (anteriores[0]?.id ?? 0) + 1, new Date().toISOString());
+    const activas = (config?.categorias ?? []).filter(c => c.activa).map(c => c.nombre);
+    const siguiente = Math.max(0, ...anteriores.map(c => c.id)) + 1;
+    const caso: Caso = { ...crearSolicitud(String(datos.get("titulo")), String(datos.get("descripcion")),
+      String(datos.get("categoria")), siguiente, new Date().toISOString(), activas), solicitante: nombre };
     const nuevos = [caso, ...anteriores];
     guardar(nuevos); setCasos(nuevos);
     ok(`Solicitud #${caso.id} registrada. El siguiente paso es asignar un responsable.`);
@@ -163,33 +128,77 @@ export default function Portal() {
     ok("Se cargaron 5 solicitudes de ejemplo con datos ficticios.");
   }
 
+  function guardarConfiguracion(nueva: Configuracion, mensaje: string) {
+    guardarConfig(nueva); setConfig(nueva); ok(mensaje);
+  }
+
+  function ingresar(rol: Rol) {
+    const nueva = { rol }; guardarSesion(nueva); setSesion(nueva);
+    ok(`Ingresaste como ${rol.toLowerCase()}.`);
+    ir(rol === "Administrador" ? "#/resumen" : "#/mis-solicitudes");
+  }
+
+  function salir() {
+    guardarSesion(null); setSesion(null); ir("#/acceso");
+  }
+
+  const admin = sesion?.rol === "Administrador";
+  const nombre = sesion ? NOMBRES[sesion.rol] : "";
+  /** El solicitante solo accede a las solicitudes que registró. */
+  const visible = (caso?: Caso) => caso && (admin || caso.solicitante === nombre) ? caso : undefined;
   const seccion = vista.nombre === "detalle" ? "lista" : vista.nombre;
-  const abiertas = casos.filter(c => c.estado !== "Cerrada").length;
+  const abiertas = casos.filter(c => c.estado !== "Cerrada" && (admin || c.solicitante === nombre)).length;
+  const pendientes = config ? alertasPendientes(casos, config) : 0;
+  const actual = (nombre: string) => seccion === nombre ? "page" as const : undefined;
+
+  function contenido() {
+    if (!listo || !config) return <div className="loading" aria-busy="true" aria-label="Cargando" />;
+    if (!sesion) return <Acceso tituloRef={tituloRef} onIngresar={ingresar} />;
+    if (SOLO_ADMIN.includes(vista.nombre) && !admin) return <SinPermiso tituloRef={tituloRef} titulo={TITULOS[vista.nombre]} />;
+    switch (vista.nombre) {
+      case "resumen": return <Resumen casos={casos} config={config} tituloRef={tituloRef} />;
+      case "categorias": return <Configuraciones config={config} tituloRef={tituloRef} onGuardar={guardarConfiguracion} fallo={fallo} />;
+      case "alertas": return <Alertas casos={casos} config={config} tituloRef={tituloRef} autor={sesion.rol} actualizar={actualizar} ok={ok} fallo={fallo} />;
+      case "nueva": return <NuevaSolicitud tituloRef={tituloRef} categorias={config.categorias.filter(c => c.activa)} politicas={config.politicas} admin={admin} onRegistrar={datos => { try { registrar(datos); } catch (e) { fallo(e, "No se pudo registrar la solicitud."); } }} />;
+      case "detalle": return <Detalle key={vista.id} caso={visible(casos.find(c => c.id === vista.id))} id={vista.id} tituloRef={tituloRef} politicas={config.politicas} admin={admin} nombre={nombre} actualizar={actualizar} ok={ok} fallo={fallo} />;
+      default: return admin
+        ? <Listado casos={casos} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />
+        : <MisSolicitudes casos={casos} nombre={nombre} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />;
+    }
+  }
 
   return <div className="app">
     <a className="skip-link" href="#contenido">Saltar al contenido</a>
 
     <aside className="sidebar">
-      <a className="brand" href="#/" aria-label="MesaPyme, ir a solicitudes">
+      <a className="brand" href={sesion ? "#/" : "#/acceso"} aria-label="MesaPyme, ir al inicio">
         <span className="brand-mark"><LifeBuoy /></span>
-        <span><strong>MesaPyme</strong><small>Portal de soporte</small></span>
+        <span><strong>MesaPyme</strong><small>Soporte para tu equipo</small></span>
       </a>
-      <nav className="side-nav" aria-label="Principal">
-        <a href="#/" aria-current={seccion === "lista" ? "page" : undefined}><Inbox /> Solicitudes {listo && abiertas > 0 && <span className="count" aria-label={`${abiertas} abiertas`}>{abiertas}</span>}</a>
-        <a href="#/nueva" aria-current={seccion === "nueva" ? "page" : undefined}><Plus /> Nueva solicitud</a>
-      </nav>
-      <div className="side-note">
-        <span className="side-note-title"><span className="dot" aria-hidden="true" />Entorno de demostración</span>
-        <p>Datos ficticios guardados solo en este navegador. Sin inicio de sesión ni roles.</p>
+      {sesion && <nav className="side-nav" aria-label="Principal">
+        {admin && <a href="#/resumen" aria-current={actual("resumen")}><LayoutDashboard /> Resumen</a>}
+        <a href={admin ? "#/" : "#/mis-solicitudes"} aria-current={actual("lista")}><Inbox /> {admin ? "Solicitudes" : "Mis solicitudes"} {listo && abiertas > 0 && <span className="count" aria-label={`${abiertas} abiertas`}>{abiertas}</span>}</a>
+        <a href="#/nueva" aria-current={actual("nueva")}><Plus /> Nueva solicitud</a>
+        {admin && <>
+          <span className="side-group">Administración</span>
+          <a href="#/categorias" aria-current={actual("categorias")}><Settings2 /> Categorías y plazos</a>
+          <a href="#/alertas" aria-current={actual("alertas")}><BellRing /> Alertas {pendientes > 0 && <span className="count count-alert" aria-label={`${pendientes} pendientes`}>{pendientes}</span>}</a>
+        </>}
+      </nav>}
+      {sesion ? <div className="side-user">
+        <span className="avatar" aria-hidden="true">{iniciales(nombre)}</span>
+        <span className="side-user-name"><strong>{sesion.rol}</strong><small>{admin ? "Cuenta demo" : `${nombre} · demo`}</small></span>
+        <button type="button" className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={salir}><LogOut /></button>
       </div>
+      : <div className="side-note">
+        <span className="side-note-title"><ShieldCheck /> Acceso seguro</span>
+        <p>Identidad delegada. Tus credenciales se ingresan solo en el proveedor de identidad.</p>
+      </div>}
     </aside>
 
     <main id="contenido" className="content">
-      {!listo ? <div className="loading" aria-busy="true" aria-label="Cargando solicitudes" />
-        : vista.nombre === "nueva" ? <NuevaSolicitud tituloRef={tituloRef} onRegistrar={datos => { try { registrar(datos); } catch (e) { fallo(e, "No se pudo registrar la solicitud."); } }} />
-        : vista.nombre === "detalle" ? <Detalle key={vista.id} caso={casos.find(c => c.id === vista.id)} id={vista.id} tituloRef={tituloRef} actualizar={actualizar} ok={ok} fallo={fallo} />
-        : <Listado casos={casos} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />}
-      <footer className="site-footer">MesaPyme · Prototipo académico con datos ficticios</footer>
+      {contenido()}
+      <footer className="site-footer">MesaPyme · Prototipo académico con datos ficticios guardados en este navegador</footer>
     </main>
 
     <div className="toast-region" role="status" aria-live="polite">
@@ -204,7 +213,7 @@ export default function Portal() {
 
 /* ---------- Vista: listado ---------- */
 
-function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: React.RefObject<HTMLHeadingElement | null>; onEjemplos: () => void }) {
+function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: TituloRef; onEjemplos: () => void }) {
   const [busqueda, setBusqueda] = useState("");
   const [estado, setEstado] = useState("");
   const [prioridad, setPrioridad] = useState("");
@@ -215,11 +224,7 @@ function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: R
   const hayFiltros = !!(busqueda || estado || prioridad || responsable);
   const limpiar = () => { setBusqueda(""); setEstado(""); setPrioridad(""); setResponsable(""); };
 
-  function descargar() {
-    const url = URL.createObjectURL(new Blob([exportarCsv(visibles)], { type: "text/csv;charset=utf-8" }));
-    const enlace = document.createElement("a"); enlace.href = url; enlace.download = "solicitudes-mesapyme.csv"; enlace.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  const descargar = () => descargarCsv(exportarCsv(visibles), "solicitudes-mesapyme.csv");
 
   const resumen = [
     { label: "Abiertas", valor: casos.filter(c => c.estado !== "Cerrada").length, nota: "Aún en curso" },
@@ -300,222 +305,5 @@ function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: R
         {hayFiltros && <button type="button" className="link-btn" onClick={limpiar}><RotateCcw /> Limpiar filtros</button>}
       </div>}
     </section>
-  </>;
-}
-
-/* ---------- Vista: nueva solicitud ---------- */
-
-function NuevaSolicitud({ tituloRef, onRegistrar }: { tituloRef: React.RefObject<HTMLHeadingElement | null>; onRegistrar: (datos: FormData) => void }) {
-  const [largo, setLargo] = useState(0);
-  const enviar = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onRegistrar(new FormData(event.currentTarget)); };
-
-  return <>
-    <Encabezado tituloRef={tituloRef} titulo="Nueva solicitud" migas={<><a href="#/">Solicitudes</a><ChevronRight aria-hidden="true" /><span aria-current="page">Nueva</span></>}
-      descripcion="Describe el problema con tus palabras. El equipo de soporte lo revisará y te asignará un responsable." />
-
-    <div className="split">
-      <form className="card form-card" onSubmit={enviar}>
-        <Campo etiqueta="Asunto" ayuda="Resume el problema en una frase.">
-          <Input required name="titulo" maxLength={150} placeholder="Ej.: No puedo acceder a mi correo" autoComplete="off" />
-        </Campo>
-
-        <fieldset className="field">
-          <legend className="field-label">Categoría</legend>
-          <div className="choice-grid">
-            {CATEGORIAS.map((c, i) => <label key={c.valor} className="choice">
-              <input type="radio" name="categoria" value={c.valor} defaultChecked={i === 0} />
-              <span className="choice-icon">{c.icono}</span>
-              <span><strong>{c.valor}</strong><small>{c.texto}</small></span>
-            </label>)}
-          </div>
-        </fieldset>
-
-        <Campo etiqueta="Descripción">
-          <Textarea required name="descripcion" maxLength={2000} rows={6} onChange={e => setLargo(e.target.value.length)}
-            placeholder="¿Qué ocurrió, desde cuándo y qué estabas haciendo? Incluye cualquier mensaje de error." />
-          <span className="field-row"><span className="field-hint">No incluyas contraseñas ni otros datos sensibles.</span><span className="field-hint counter">{largo} / 2000</span></span>
-        </Campo>
-
-        <div className="form-actions">
-          <Button asChild variant="outline"><a href="#/">Cancelar</a></Button>
-          <Button type="submit"><Send /> Registrar solicitud</Button>
-        </div>
-      </form>
-
-      <aside className="card aside-card" aria-labelledby="despues-titulo">
-        <h2 id="despues-titulo" className="card-title">Qué pasa después</h2>
-        <ol className="steps">
-          <li><span>1</span><div><strong>Revisión y asignación</strong><p>Soporte revisa el caso, define su prioridad y asigna un técnico.</p></div></li>
-          <li><span>2</span><div><strong>Atención</strong><p>El técnico diagnostica el problema y registra la solución aplicada.</p></div></li>
-          <li><span>3</span><div><strong>Tu confirmación</strong><p>Confirmas que quedó resuelto o reabres el caso explicando por qué.</p></div></li>
-        </ol>
-        <p className="aside-tip"><ShieldCheck /> Puedes seguir cada paso desde el detalle de la solicitud.</p>
-      </aside>
-    </div>
-  </>;
-}
-
-/* ---------- Vista: detalle ---------- */
-
-type Acciones = {
-  actualizar: (id: number, cambio: (caso: Caso) => Caso) => Caso;
-  ok: (texto: string) => void;
-  fallo: (error: unknown, porDefecto: string) => void;
-};
-
-function Escala({ nombre, valor, set }: { nombre: string; valor: number; set: (n: number) => void }) {
-  return <fieldset className="field"><legend className="field-label">{nombre}</legend>
-    <div className="segmented">{[["1", "Baja"], ["2", "Media"], ["3", "Alta"]].map(([v, t]) =>
-      <label key={v}><input type="radio" name={nombre} checked={valor === Number(v)} onChange={() => set(Number(v))} /><span>{t}</span></label>)}</div>
-  </fieldset>;
-}
-
-function Detalle({ caso, id, tituloRef, actualizar, ok, fallo }: { caso?: Caso; id: number; tituloRef: React.RefObject<HTMLHeadingElement | null> } & Acciones) {
-  const [impacto, setImpacto] = useState(2);
-  const [urgencia, setUrgencia] = useState(2);
-
-  if (!caso) return <>
-    <Encabezado tituloRef={tituloRef} titulo={`Solicitud #${id}`} migas={<><a href="#/">Solicitudes</a><ChevronRight aria-hidden="true" /><span>#{id}</span></>} />
-    <div className="card empty">
-      <span className="empty-icon"><Search /></span>
-      <strong>No encontramos esta solicitud</strong>
-      <p>Es posible que se haya registrado en otro navegador.</p>
-      <div className="empty-actions"><Button asChild variant="outline"><a href="#/"><ArrowLeft /> Volver a solicitudes</a></Button></div>
-    </div>
-  </>;
-
-  const indice = ESTADOS.indexOf(caso.estado);
-  const [pasoTitulo, pasoTexto] = PASOS[caso.estado] ?? ["", ""];
-  const clasificable = !["Resuelta", "Cerrada", "Cancelada"].includes(caso.estado);
-  const actividad = [{ fecha: caso.fecha, accion: "Solicitud registrada", detalle: "" },
-    ...(caso.historial ?? []).map(h => ({ ...h, accion: ACCIONES[h.accion] ?? h.accion }))].reverse();
-
-  function gestionar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget; const datos = new FormData(form);
-    const boton = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement;
-    try {
-      const nuevo = actualizar(id, c => avanzar(c, boton.value, String(datos.get("detalle") ?? ""), String(datos.get("solucion") ?? "")));
-      ok(`Solicitud #${id}: ${nuevo.estado.toLowerCase()}.`); form.reset();
-    } catch (error) { fallo(error, "No se pudo actualizar."); }
-  }
-  function comentar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget; const datos = new FormData(form);
-    try {
-      actualizar(id, c => ({ ...c, comentarios: agregarComentario(c.comentarios ?? [], String(datos.get("autor") ?? ""), String(datos.get("comentario") ?? "")) }));
-      form.reset(); ok("Comentario agregado.");
-    } catch (error) { fallo(error, "No se pudo guardar el comentario."); }
-  }
-  function priorizar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget; const datos = new FormData(form);
-    try {
-      const nuevo = actualizar(id, c => clasificar(c, impacto, urgencia, String(datos.get("motivo") ?? ""), String(datos.get("clasificador") ?? "")));
-      form.reset(); ok(`Prioridad actualizada a ${nuevo.prioridad.toLowerCase()}.`);
-    } catch (error) { fallo(error, "No se pudo clasificar."); }
-  }
-
-
-  return <>
-    <Encabezado tituloRef={tituloRef} titulo={caso.titulo}
-      migas={<><a href="#/">Solicitudes</a><ChevronRight aria-hidden="true" /><span aria-current="page">#{caso.id}</span></>}
-      etiquetas={<><span className="case-id">#{caso.id}</span><Estado estado={caso.estado} /><Prioridad prioridad={caso.prioridad} /><span className="tag-text">{caso.categoria}</span></>}
-      descripcion={caso.responsable ? <>Atiende {caso.responsable} · Registrada el {fecha(caso.fecha)}</> : <>Registrada el {fecha(caso.fecha)}</>} />
-
-    <section className="card stepper-card" aria-label="Progreso de la solicitud">
-      <ol className="stepper">
-        {ESTADOS.map((e, i) => <li key={e} className={i < indice ? "done" : i === indice ? "current" : ""} aria-current={i === indice ? "step" : undefined}>
-          <span className="step-dot">{i < indice ? <CheckCheck /> : i + 1}</span><span className="step-name">{e}</span>
-        </li>)}
-      </ol>
-    </section>
-
-    <div className="detail">
-        <section className="card next-card detail-next" data-estado={caso.estado} aria-labelledby="paso-titulo">
-          <span className="eyebrow">{caso.estado === "Cerrada" ? "Estado final" : "Siguiente paso"}</span>
-          <h2 id="paso-titulo" className="card-title">{pasoTitulo}</h2>
-          <p className="muted">{pasoTexto}</p>
-          {caso.estado === "Nueva" && <form className="stack" key="nueva" onSubmit={gestionar}>
-            <Campo etiqueta="Técnico responsable"><Input required name="detalle" maxLength={100} placeholder="Nombre y apellido" /></Campo>
-            <Button value="Asignar" className="btn-block"><UserPlus /> Asignar responsable</Button>
-          </form>}
-          {caso.estado === "Asignada" && <form className="stack" key="asignada" onSubmit={gestionar}>
-            <Button value="Atender" className="btn-block"><Play /> Iniciar atención</Button>
-          </form>}
-          {caso.estado === "En atención" && <form className="stack" key="atencion" onSubmit={gestionar}>
-            <Campo etiqueta="Diagnóstico"><Textarea required name="detalle" rows={3} placeholder="¿Cuál fue la causa?" /></Campo>
-            <Campo etiqueta="Solución aplicada"><Textarea required name="solucion" rows={3} placeholder="¿Qué se hizo para resolverlo?" /></Campo>
-            <Button value="Resolver" className="btn-block"><Wrench /> Registrar solución</Button>
-          </form>}
-          {caso.estado === "Resuelta" && <div className="stack" key="resuelta">
-            <form onSubmit={gestionar}><Button value="Confirmar" className="btn-block"><CheckCheck /> Confirmar y cerrar</Button></form>
-            <details className="disclosure">
-              <summary>¿El problema sigue? Reabrir el caso</summary>
-              <form className="stack" onSubmit={gestionar}>
-                <Campo etiqueta="Motivo de reapertura"><Textarea required name="detalle" rows={3} placeholder="Explica qué sigue fallando" /></Campo>
-                <Button value="Reabrir" variant="outline" className="btn-block"><Undo2 /> Reabrir solicitud</Button>
-              </form>
-            </details>
-          </div>}
-          {caso.estado === "Cerrada" && <p className="closed-note"><CheckCircle2 /> Atención terminada</p>}
-        </section>
-
-      <div className="detail-main">
-        <section className="card" aria-labelledby="desc-titulo">
-          <h2 id="desc-titulo" className="card-title">Descripción</h2>
-          <p className="description">{caso.descripcion}</p>
-        </section>
-
-        <section className="card" aria-labelledby="conv-titulo">
-          <h2 id="conv-titulo" className="card-title"><MessageSquare /> Conversación <span className="card-count">{caso.comentarios?.length ?? 0}</span></h2>
-          {caso.comentarios?.length
-            ? <ol className="comments">{caso.comentarios.map((c, i) => <li key={i}>
-                <span className="avatar" aria-hidden="true">{iniciales(c.autor)}</span>
-                <div><p className="comment-meta"><strong>{c.autor}</strong><time dateTime={c.fecha}>{fecha(c.fecha)}</time></p><p className="comment-text">{c.texto}</p></div>
-              </li>)}</ol>
-            : <p className="muted">Todavía no hay comentarios. Agrega antecedentes que ayuden a resolver el caso.</p>}
-          <form className="comment-form" onSubmit={comentar}>
-            <Campo etiqueta="Tu nombre" className="field-short"><Input required name="autor" maxLength={100} autoComplete="name" /></Campo>
-            <Campo etiqueta="Comentario"><Textarea required name="comentario" maxLength={2000} rows={3} placeholder="Escribe un mensaje para el caso…" /></Campo>
-            <div><Button type="submit"><Send /> Enviar comentario</Button></div>
-          </form>
-        </section>
-
-        <section className="card" aria-labelledby="act-titulo">
-          <h2 id="act-titulo" className="card-title">Actividad</h2>
-          <ol className="timeline">{actividad.map((h, i) => <li key={i}>
-            <span className="timeline-dot" aria-hidden="true"><CircleDot /></span>
-            <div><p className="timeline-head"><strong>{h.accion}</strong><time dateTime={h.fecha}>{fecha(h.fecha)}</time></p>{h.detalle && <p className="timeline-detail">{h.detalle}</p>}</div>
-          </li>)}</ol>
-        </section>
-      </div>
-
-      <aside className="detail-side">
-
-        <section className="card" aria-labelledby="datos-titulo">
-          <h2 id="datos-titulo" className="card-title">Detalles</h2>
-          <dl className="facts">
-            <div><dt>Estado</dt><dd><Estado estado={caso.estado} /></dd></div>
-            <div><dt>Prioridad</dt><dd><Prioridad prioridad={caso.prioridad} /></dd></div>
-            <div><dt>Categoría</dt><dd>{caso.categoria}</dd></div>
-            <div><dt>Responsable</dt><dd><Persona nombre={caso.responsable} /></dd></div>
-            <div><dt>Registrada</dt><dd>{fecha(caso.fecha)}</dd></div>
-          </dl>
-        </section>
-
-        {clasificable && <section className="card" aria-labelledby="prio-titulo">
-          <h2 id="prio-titulo" className="card-title"><Gauge /> Clasificar prioridad</h2>
-          <form className="stack" onSubmit={priorizar}>
-            <Escala nombre="Impacto" valor={impacto} set={setImpacto} />
-            <Escala nombre="Urgencia" valor={urgencia} set={setUrgencia} />
-            <p className="preview">Prioridad resultante <Prioridad prioridad={prioridadDe(impacto, urgencia)} /></p>
-            <Campo etiqueta="Motivo"><Input name="motivo" required maxLength={500} placeholder="Por qué tiene esta prioridad" /></Campo>
-            <Campo etiqueta="Clasificado por"><Input name="clasificador" required maxLength={100} placeholder="Tu nombre" /></Campo>
-            <Button type="submit" variant="outline" className="btn-block">Actualizar prioridad</Button>
-          </form>
-        </section>}
-      </aside>
-    </div>
   </>;
 }

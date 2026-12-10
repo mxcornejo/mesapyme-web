@@ -51,3 +51,76 @@ test('Clasificación calcula prioridad, conserva motivo y rechaza solicitudes fi
   assert.throws(() => clasificar(caso, 0, 2, 'motivo', 'Admin'));
   assert.throws(() => clasificar({...caso, estado: 'Cerrada'}, 2, 2, 'motivo', 'Admin'));
 });
+
+import { categoriasIniciales, guardarCategoria, cambiarEstadoCategoria, politicasIniciales, nuevaVersionPolitica, vencimiento, estaVencido, tiempoMedioHoras, reconocerAlerta } from './lib/model.ts';
+test('Categorías: crear, editar, evitar duplicados y mantener al menos una activa', () => {
+  let cats = guardarCategoria(categoriasIniciales(), ' Software ', 'Programas', '');
+  assert.equal(cats.length, 3);
+  assert.throws(() => guardarCategoria(cats, 'accesos', '', ''));
+  cats = guardarCategoria(cats, 'Aplicaciones', 'Programas', 'Software');
+  assert.equal(cats[2].nombre, 'Aplicaciones');
+  cats = cambiarEstadoCategoria(cambiarEstadoCategoria(cats, 'Accesos', false), 'Equipos', false);
+  assert.throws(() => cambiarEstadoCategoria(cats, 'Aplicaciones', false));
+  assert.throws(() => crearSolicitud('Correo', 'Detalle', 'Accesos', 1, '', cats.filter(c => c.activa).map(c => c.nombre)));
+});
+test('Una nueva versión de plazo no cambia el vencimiento de los casos ya registrados', () => {
+  const caso = { ...crearSolicitud('Correo', 'Detalle', 'Accesos', 1, '2026-12-01T10:00:00.000Z'), prioridad: 'Alta' };
+  let politicas = politicasIniciales();
+  assert.equal(vencimiento(caso, politicas), '2026-12-01T18:00:00.000Z');
+  politicas = nuevaVersionPolitica(politicas, 'Alta', 2, '2026-12-02T00:00:00.000Z');
+  assert.equal(politicas.at(-1).version, 2);
+  assert.equal(vencimiento(caso, politicas), '2026-12-01T18:00:00.000Z');
+  assert.ok(estaVencido(caso, politicas, '2026-12-01T19:00:00.000Z'));
+  assert.ok(!estaVencido({ ...caso, estado: 'Resuelta' }, politicas, '2026-12-05T00:00:00.000Z'));
+  assert.throws(() => nuevaVersionPolitica(politicas, 'Alta', 0));
+});
+test('Tiempo medio usa la última resolución y la alerta reconocida no cambia el estado', () => {
+  let caso = crearSolicitud('Correo', 'Detalle', 'Accesos', 1, '2026-12-01T00:00:00.000Z');
+  caso = avanzar(avanzar(caso, 'Asignar', 'Diego', '', '2026-12-01T01:00:00.000Z'), 'Atender', '', '', '2026-12-01T02:00:00.000Z');
+  assert.equal(tiempoMedioHoras([caso]), null);
+  caso = avanzar(caso, 'Resolver', 'Causa', 'Acción', '2026-12-01T06:00:00.000Z');
+  assert.equal(tiempoMedioHoras([caso]), 6);
+  const reconocido = reconocerAlerta(caso, ' Coordinar ', 'Admin', '2026-12-02T00:00:00.000Z');
+  assert.equal(reconocido.estado, caso.estado);
+  assert.equal(reconocido.seguimiento[0].texto, 'Coordinar');
+  assert.throws(() => reconocerAlerta(caso, ' ', 'Admin'));
+});
+
+import { deSolicitante, esperaRespuesta } from './lib/model.ts';
+test('El solicitante ve solo sus casos y sabe cuándo soporte espera su respuesta', () => {
+  const propio = { ...crearSolicitud('Correo', 'Detalle', 'Accesos', 1, '2026-12-01T00:00:00Z'), solicitante: 'Ana' };
+  const reciente = { ...crearSolicitud('Equipo', 'Detalle', 'Equipos', 2, '2026-12-02T00:00:00Z'), solicitante: 'Ana' };
+  const ajeno = { ...crearSolicitud('Impresora', 'Detalle', 'Equipos', 3, '2026-12-03T00:00:00Z'), solicitante: 'Luis' };
+  assert.deepEqual(deSolicitante([propio, ajeno, reciente], 'Ana').map(c => c.id), [2, 1]);
+  assert.equal(esperaRespuesta(propio), false);
+  const conPregunta = { ...propio, comentarios: agregarComentario([], 'Diego', '¿Desde cuándo ocurre?') };
+  assert.equal(esperaRespuesta(conPregunta), true);
+  assert.equal(esperaRespuesta({ ...conPregunta, comentarios: agregarComentario(conPregunta.comentarios, 'Ana', 'Desde ayer') }), false);
+  assert.equal(esperaRespuesta({ ...conPregunta, estado: 'Resuelta' }), false);
+});
+
+import { clasificarYAsignar, registrarActividad, ultimaSolucion, prioridadPor } from './lib/model.ts';
+test('Clasificar y asignar registra valores anteriores y nuevos, y el plazo corre desde la creación', () => {
+  const caso = crearSolicitud('Equipo', 'Se reinicia', 'Equipos', 1, '2026-12-01T00:00:00.000Z');
+  const politicas = politicasIniciales();
+  assert.equal(vencimiento(caso, politicas), '2026-12-02T00:00:00.000Z');
+  const clasificado = clasificarYAsignar(caso, 3, 2, 'Diego Soto', 'Afecta a ventas', 'Admin', '2026-12-01T05:00:00.000Z');
+  assert.deepEqual([clasificado.prioridad, clasificado.estado, clasificado.responsable], ['Alta', 'Asignada', 'Diego Soto']);
+  assert.match(clasificado.historial[0].detalle, /Media → Alta.*sin asignar → Diego Soto/);
+  assert.equal(vencimiento(clasificado, politicas), '2026-12-01T08:00:00.000Z');
+  const reasignado = clasificarYAsignar(avanzar(clasificado, 'Atender', ''), 1, 1, 'Camila Rojas', 'Carga del equipo', 'Admin');
+  assert.deepEqual([reasignado.estado, reasignado.prioridad], ['En atención', 'Baja']);
+  assert.throws(() => clasificarYAsignar(caso, 4, 1, 'Diego', 'x', 'Admin'));
+  assert.throws(() => clasificarYAsignar(caso, 1, 1, ' ', 'x', 'Admin'));
+  assert.equal(prioridadPor(3, 3), 'Crítica');
+});
+test('Actividad solo durante la atención y la solución se lee del historial', () => {
+  let caso = avanzar(avanzar(crearSolicitud('Correo', 'Bloqueado', 'Accesos', 1, ''), 'Asignar', 'Diego'), 'Atender', '');
+  assert.throws(() => registrarActividad(caso, ' ', 'Diego'));
+  caso = registrarActividad(caso, 'Revisé los registros', 'Diego');
+  assert.equal(caso.historial.at(-1).accion, 'Actividad');
+  assert.equal(ultimaSolucion(caso), undefined);
+  caso = avanzar(caso, 'Resolver', 'Cuenta bloqueada', 'Se desbloqueó · y se verificó');
+  assert.deepEqual([ultimaSolucion(caso).diagnostico, ultimaSolucion(caso).solucion], ['Cuenta bloqueada', 'Se desbloqueó · y se verificó']);
+  assert.throws(() => registrarActividad(caso, 'Algo', 'Diego'));
+});
