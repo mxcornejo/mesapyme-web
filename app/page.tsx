@@ -123,6 +123,10 @@ export default function Portal() {
   }
 
   function cargarEjemplos() {
+    if (leer().length > 0) {
+      fallo(new Error("Ya existen solicitudes guardadas. No se reemplazarán con ejemplos."), "No se pudieron cargar ejemplos.");
+      return;
+    }
     const datos = ejemplos();
     guardar(datos); setCasos(datos);
     ok("Se cargaron 5 solicitudes de ejemplo con datos ficticios.");
@@ -191,8 +195,8 @@ export default function Portal() {
         <button type="button" className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={salir}><LogOut /></button>
       </div>
       : <div className="side-note">
-        <span className="side-note-title"><ShieldCheck /> Acceso seguro</span>
-        <p>Identidad delegada. Tus credenciales se ingresan solo en el proveedor de identidad.</p>
+        <span className="side-note-title"><ShieldCheck /> Modo demostración</span>
+        <p>El acceso y los roles son simulados. Los datos se guardan en este navegador.</p>
       </div>}
     </aside>
 

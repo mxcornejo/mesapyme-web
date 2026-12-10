@@ -38,6 +38,8 @@ export function MisSolicitudes({ casos, nombre, tituloRef, onEjemplos }: { casos
       descripcion="Solo ves los casos que registraste. Sigue su avance y responde cuando soporte lo necesite."
       acciones={<Button asChild><a href="#/nueva"><Plus /> Nueva solicitud</a></Button>} />
 
+    {casos.some(c => !c.solicitante) && <p className="aside-tip">Hay solicitudes creadas en la versión anterior sin solicitante registrado. Puedes consultarlas ingresando como administrador.</p>}
+
     <section className="stats stats-3" aria-label="Resumen de mis solicitudes">
       {indicadores.map(s => <div key={s.label} className="stat">
         <span className="stat-label">{s.label}</span>

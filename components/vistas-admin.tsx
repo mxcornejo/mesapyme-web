@@ -27,7 +27,7 @@ const Inicio = () => <><a href="#/">Inicio</a><ChevronRight aria-hidden="true" /
 export function Acceso({ tituloRef, onIngresar }: { tituloRef: TituloRef; onIngresar: (rol: Rol) => void }) {
   const [rol, setRol] = useState<Rol>("Solicitante");
   return <>
-    <Encabezado tituloRef={tituloRef} titulo="Acceso a MesaPyme" migas={<span>Identidad delegada · inicio de sesión seguro</span>} />
+    <Encabezado tituloRef={tituloRef} titulo="Acceso a MesaPyme" migas={<span>Demostración local</span>} />
 
     <section className="card auth-card" aria-labelledby="bienvenida">
       <span className="eyebrow">Inicio de sesión</span>
@@ -43,19 +43,14 @@ export function Acceso({ tituloRef, onIngresar }: { tituloRef: TituloRef; onIngr
             </label>)}
           </div>
         </fieldset>
-        <Button type="submit" className="btn-block"><LogIn /> Continuar con Auth0</Button>
+        <Button type="submit" className="btn-block"><LogIn /> Entrar a la demostración</Button>
       </form>
 
       <div className="auth-notes">
-        <p>Se abre la página del proveedor para ingresar tus credenciales.</p>
-        <p>Al regresar, verás las opciones correspondientes a tu rol.</p>
+        <p>Elige un rol para explorar las opciones disponibles en este navegador.</p>
       </div>
       <p className="aside-tip"><ShieldCheck /> Demostración: no hay conexión con Auth0. Ingresas directamente con el rol elegido.</p>
 
-      <div className="auth-help">
-        <strong>¿No puedes ingresar?</strong>
-        <p>Solicita a administración la habilitación de tu cuenta.</p>
-      </div>
     </section>
   </>;
 }
