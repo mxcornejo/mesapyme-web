@@ -1,174 +1,313 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle, BellRing, CheckCircle2, ChevronRight, ClipboardList, Download, Inbox, LayoutDashboard, LifeBuoy, LogOut,
+  Plus, RotateCcw, Search, Settings2, ShieldCheck, X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { avanzar, crearSolicitud, agregarComentario, filtrarCasos, exportarCsv, clasificar, type Caso } from "@/lib/model";
+import {
+  Encabezado, Estado, Persona, Prioridad, descargarCsv, fecha, fechaCorta, iniciales, guardar, guardarConfig, guardarSesion,
+  ir, leer, leerConfig, leerSesion, NOMBRES, type Configuracion, type Rol, type Sesion, type TituloRef,
+} from "@/components/piezas";
+import { MisSolicitudes } from "@/components/mis-solicitudes";
+import { NuevaSolicitud } from "@/components/nueva-solicitud";
+import { Detalle } from "@/components/detalle";
+import { Acceso, Alertas, Configuraciones, Resumen, SinPermiso, alertasPendientes } from "@/components/vistas-admin";
 
-type Solicitud = Caso;
-const clave = "mesapyme.solicitudes.v1";
+/* ---------- Datos y utilidades ---------- */
 
-function leer(): Solicitud[] {
-  return JSON.parse(localStorage.getItem(clave) ?? "[]");
+type Aviso = { texto: string; tipo: "ok" | "error" } | null;
+type Vista = { nombre: "lista" | "nueva" | "acceso" | "resumen" | "categorias" | "alertas" } | { nombre: "detalle"; id: number };
+
+const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"];
+const PRIORIDADES = ["Baja", "Media", "Alta", "Crítica"];
+const RUTAS: Record<string, Vista["nombre"]> = { "#/mis-solicitudes": "lista", "#/nueva": "nueva", "#/acceso": "acceso", "#/resumen": "resumen", "#/categorias": "categorias", "#/alertas": "alertas" };
+const SOLO_ADMIN = ["resumen", "categorias", "alertas"];
+const TITULOS: Record<string, string> = { resumen: "Resumen de soporte", categorias: "Categorías y plazos", alertas: "Alertas y seguimiento" };
+
+function leerVista(): Vista {
+  const hash = window.location.hash;
+  if (RUTAS[hash]) return { nombre: RUTAS[hash] } as Vista;
+  const m = hash.match(/^#\/solicitud\/(\d+)$/);
+  return m ? { nombre: "detalle", id: Number(m[1]) } : { nombre: "lista" };
 }
 
+/** Casos de ejemplo con nombres ficticios, creados con las mismas reglas del modelo. */
+function ejemplos(): Caso[] {
+  const hace = (dias: number, horas = 0) => new Date(Date.now() - (dias * 24 + horas) * 3600_000).toISOString();
+  const c1 = crearSolicitud("Equipo de recepción no enciende el monitor", "Desde esta mañana el monitor queda en negro aunque el equipo arranca.", "Equipos", 1, hace(9));
+  const cerrado = ["Asignar", "Atender", "Resolver", "Confirmar"].reduce<Caso>((c, a, i) =>
+    avanzar(c, a, a === "Asignar" ? "Diego Soto" : a === "Resolver" ? "Cable de video suelto" : "", a === "Resolver" ? "Se reemplazó el cable HDMI" : "", hace(9 - i * 2)), c1);
+  let c2: Caso = crearSolicitud("Permiso para la carpeta de Contabilidad", "Necesito acceso de lectura a la carpeta compartida de Contabilidad para el cierre de mes.", "Accesos", 2, hace(5));
+  c2 = avanzar(c2, "Asignar", "Camila Rojas", "", hace(5, -2));
+  c2 = avanzar(c2, "Atender", "", "", hace(4));
+  c2 = avanzar(c2, "Resolver", "El usuario no estaba en el grupo de Finanzas", "Se agregó al grupo con permiso de lectura", hace(3));
+  let c3: Caso = crearSolicitud("El notebook se reinicia al abrir planillas", "Cuando abro planillas grandes el notebook se reinicia sin aviso. Pasa dos o tres veces al día.", "Equipos", 3, hace(2));
+  c3 = avanzar(c3, "Asignar", "Diego Soto", "", hace(2, -1));
+  c3 = clasificar(c3, 3, 2, "Afecta el trabajo diario del área de ventas", "Diego Soto", hace(2, -2));
+  c3 = avanzar(c3, "Atender", "", "", hace(1));
+  c3 = { ...c3, comentarios: agregarComentario([], "Ana Pérez", "El problema comenzó después de la última actualización.", hace(1, -1)) };
+  c3 = { ...c3, comentarios: agregarComentario(c3.comentarios ?? [], "Diego Soto", "Revisé los registros del equipo. ¿Me indicas qué planillas abres cuando ocurre y su tamaño aproximado?", hace(1, -2)) };
+  let c4: Caso = crearSolicitud("Restablecer la contraseña del sistema de ventas", "La cuenta quedó bloqueada tras varios intentos y no puedo emitir boletas.", "Accesos", 4, hace(0, 5));
+  c4 = clasificar(c4, 3, 3, "Bloquea la emisión de boletas", "Camila Rojas", hace(0, 4));
+  c4 = avanzar(c4, "Asignar", "Camila Rojas", "", hace(0, 3));
+  const c5 = crearSolicitud("No puedo ingresar al correo corporativo", "Al iniciar sesión aparece el mensaje “credenciales inválidas”, aunque la contraseña es correcta.", "Accesos", 5, hace(0, 1));
+  // Ana Pérez es la identidad de demostración del rol Solicitante.
+  const de = (caso: Caso, solicitante: string): Caso => ({ ...caso, solicitante });
+  return [de(c5, "Ana Pérez"), de(c4, "Marta Gil"), de(c3, "Ana Pérez"), de(c2, "Ana Pérez"), de(cerrado, "Luis Muñoz")];
+}
+
+/* ---------- Portal ---------- */
+
 export default function Portal() {
-  const [casos, setCasos] = useState<Solicitud[]>([]);
-  const [categoria, setCategoria] = useState("Accesos");
-  const [mensaje, setMensaje] = useState("");
-  const [casoAbierto, setCasoAbierto] = useState<number | null>(null);
-  const [filtroEstado, setFiltroEstado] = useState("");
-  const [filtroPrioridad, setFiltroPrioridad] = useState("");
-  const [filtroResponsable, setFiltroResponsable] = useState("");
-  const visibles = filtrarCasos(casos, filtroEstado, filtroPrioridad, filtroResponsable);
+  const [casos, setCasos] = useState<Caso[]>([]);
+  const [config, setConfig] = useState<Configuracion | null>(null);
+  const [sesion, setSesion] = useState<Sesion | null>(null);
+  const [listo, setListo] = useState(false);
+  const [vista, setVista] = useState<Vista>({ nombre: "lista" });
+  const [aviso, setAviso] = useState<Aviso>(null);
+  const tituloRef = useRef<HTMLHeadingElement>(null);
+  const primeraVista = useRef(true);
+
+  const ok = (texto: string) => setAviso({ texto, tipo: "ok" });
+  const fallo = (error: unknown, porDefecto: string) => setAviso({ texto: error instanceof Error ? error.message : porDefecto, tipo: "error" });
+
   useEffect(() => {
+    setConfig(leerConfig()); setSesion(leerSesion());
     try { setCasos(leer()); }
-    catch { setMensaje("No se pudieron cargar las solicitudes guardadas."); }
+    catch { setAviso({ texto: "No se pudieron cargar las solicitudes guardadas.", tipo: "error" }); }
+    setListo(true);
+    const alCambiar = () => setVista(leerVista());
+    alCambiar();
+    window.addEventListener("hashchange", alCambiar);
+    return () => window.removeEventListener("hashchange", alCambiar);
   }, []);
 
-  function registrar(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const datos = new FormData(form);
-    try {
-      const anteriores = leer();
-      const caso = crearSolicitud(String(datos.get("titulo")), String(datos.get("descripcion")),
-        String(datos.get("categoria")), (anteriores[0]?.id ?? 0) + 1, new Date().toISOString());
-      const nuevos = [caso, ...anteriores];
-      localStorage.setItem(clave, JSON.stringify(nuevos));
-      setCasos(nuevos);
-      setFiltroEstado(""); setFiltroPrioridad(""); setFiltroResponsable("");
-      setCasoAbierto(caso.id);
-      setMensaje("Solicitud #" + caso.id + " registrada. El siguiente paso es asignar un responsable en el detalle.");
-      requestAnimationFrame(() => document.getElementById("solicitudes")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-      form.reset();
-      setCategoria("Accesos");
-    } catch (error) {
-      setMensaje(error instanceof Error ? error.message : "No se pudo registrar la solicitud.");
+  // Al cambiar de vista: volver arriba y llevar el foco al título (lectores de pantalla y teclado).
+  useEffect(() => {
+    if (primeraVista.current) { primeraVista.current = false; return; }
+    window.scrollTo({ top: 0 });
+    tituloRef.current?.focus({ preventScroll: true });
+  }, [vista, sesion]);
+
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(null), 6000);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  /** Lee lo guardado, aplica el cambio al caso y persiste. */
+  function actualizar(id: number, cambio: (caso: Caso) => Caso) {
+    const actuales = leer();
+    const caso = actuales.find(item => item.id === id);
+    if (!caso) throw new Error("Solicitud no encontrada.");
+    const nuevo = cambio(caso);
+    const nuevos = actuales.map(item => item.id === id ? nuevo : item);
+    guardar(nuevos); setCasos(nuevos);
+    return nuevo;
+  }
+
+  function registrar(datos: FormData) {
+    const anteriores = leer();
+    const activas = (config?.categorias ?? []).filter(c => c.activa).map(c => c.nombre);
+    const siguiente = Math.max(0, ...anteriores.map(c => c.id)) + 1;
+    const caso: Caso = { ...crearSolicitud(String(datos.get("titulo")), String(datos.get("descripcion")),
+      String(datos.get("categoria")), siguiente, new Date().toISOString(), activas), solicitante: nombre };
+    const nuevos = [caso, ...anteriores];
+    guardar(nuevos); setCasos(nuevos);
+    ok(`Solicitud #${caso.id} registrada. El siguiente paso es asignar un responsable.`);
+    ir(`#/solicitud/${caso.id}`);
+  }
+
+  function cargarEjemplos() {
+    if (leer().length > 0) {
+      fallo(new Error("Ya existen solicitudes guardadas. No se reemplazarán con ejemplos."), "No se pudieron cargar ejemplos.");
+      return;
+    }
+    const datos = ejemplos();
+    guardar(datos); setCasos(datos);
+    ok("Se cargaron 5 solicitudes de ejemplo con datos ficticios.");
+  }
+
+  function guardarConfiguracion(nueva: Configuracion, mensaje: string) {
+    guardarConfig(nueva); setConfig(nueva); ok(mensaje);
+  }
+
+  function ingresar(rol: Rol) {
+    const nueva = { rol }; guardarSesion(nueva); setSesion(nueva);
+    ok(`Ingresaste como ${rol.toLowerCase()}.`);
+    ir(rol === "Administrador" ? "#/resumen" : "#/mis-solicitudes");
+  }
+
+  function salir() {
+    guardarSesion(null); setSesion(null); ir("#/acceso");
+  }
+
+  const admin = sesion?.rol === "Administrador";
+  const nombre = sesion ? NOMBRES[sesion.rol] : "";
+  /** El solicitante solo accede a las solicitudes que registró. */
+  const visible = (caso?: Caso) => caso && (admin || caso.solicitante === nombre) ? caso : undefined;
+  const seccion = vista.nombre === "detalle" ? "lista" : vista.nombre;
+  const abiertas = casos.filter(c => c.estado !== "Cerrada" && (admin || c.solicitante === nombre)).length;
+  const pendientes = config ? alertasPendientes(casos, config) : 0;
+  const actual = (nombre: string) => seccion === nombre ? "page" as const : undefined;
+
+  function contenido() {
+    if (!listo || !config) return <div className="loading" aria-busy="true" aria-label="Cargando" />;
+    if (!sesion) return <Acceso tituloRef={tituloRef} onIngresar={ingresar} />;
+    if (SOLO_ADMIN.includes(vista.nombre) && !admin) return <SinPermiso tituloRef={tituloRef} titulo={TITULOS[vista.nombre]} />;
+    switch (vista.nombre) {
+      case "resumen": return <Resumen casos={casos} config={config} tituloRef={tituloRef} />;
+      case "categorias": return <Configuraciones config={config} tituloRef={tituloRef} onGuardar={guardarConfiguracion} fallo={fallo} />;
+      case "alertas": return <Alertas casos={casos} config={config} tituloRef={tituloRef} autor={sesion.rol} actualizar={actualizar} ok={ok} fallo={fallo} />;
+      case "nueva": return <NuevaSolicitud tituloRef={tituloRef} categorias={config.categorias.filter(c => c.activa)} politicas={config.politicas} admin={admin} onRegistrar={datos => { try { registrar(datos); } catch (e) { fallo(e, "No se pudo registrar la solicitud."); } }} />;
+      case "detalle": return <Detalle key={vista.id} caso={visible(casos.find(c => c.id === vista.id))} id={vista.id} tituloRef={tituloRef} politicas={config.politicas} admin={admin} nombre={nombre} actualizar={actualizar} ok={ok} fallo={fallo} />;
+      default: return admin
+        ? <Listado casos={casos} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />
+        : <MisSolicitudes casos={casos} nombre={nombre} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />;
     }
   }
 
-  function gestionar(event: FormEvent<HTMLFormElement>, id: number) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const datos = new FormData(form);
-    const boton = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement;
-    try {
-      const actuales = leer();
-      const caso = actuales.find(item => item.id === id);
-      if (!caso) throw new Error("Solicitud no encontrada.");
-      const actualizado = avanzar(caso, boton.value, String(datos.get("detalle") ?? ""), String(datos.get("solucion") ?? ""));
-      const nuevos = actuales.map(item => item.id === id ? actualizado : item);
-      localStorage.setItem(clave, JSON.stringify(nuevos));
-      setCasos(nuevos);
-      setMensaje("Solicitud #" + id + " · " + actualizado.estado);
-      form.reset();
-    } catch (error) {
-      setMensaje(error instanceof Error ? error.message : "No se pudo actualizar.");
-    }
-  }
+  return <div className="app">
+    <a className="skip-link" href="#contenido">Saltar al contenido</a>
 
-  function comentar(event: FormEvent<HTMLFormElement>, id: number) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const datos = new FormData(form);
-    try {
-      const actuales = leer();
-      const caso = actuales.find(item => item.id === id);
-      if (!caso) throw new Error("Solicitud no encontrada.");
-      const comentarios = agregarComentario(caso.comentarios ?? [], String(datos.get("autor") ?? ""), String(datos.get("comentario") ?? ""));
-      const nuevos = actuales.map(item => item.id === id ? { ...item, comentarios } : item);
-      localStorage.setItem(clave, JSON.stringify(nuevos));
-      setCasos(nuevos); form.reset(); setMensaje("Comentario agregado a la solicitud #" + id + ".");
-    } catch (error) { setMensaje(error instanceof Error ? error.message : "No se pudo guardar el comentario."); }
-  }
-
-  function priorizar(event: FormEvent<HTMLFormElement>, id: number) {
-    event.preventDefault();
-    const form = event.currentTarget; const datos = new FormData(form);
-    try {
-      const actuales = leer(); const caso = actuales.find(item => item.id === id);
-      if (!caso) throw new Error("Solicitud no encontrada.");
-      const actualizado = clasificar(caso, Number(datos.get("impacto")), Number(datos.get("urgencia")), String(datos.get("motivo") ?? ""), String(datos.get("clasificador") ?? ""));
-      const nuevos = actuales.map(item => item.id === id ? actualizado : item);
-      localStorage.setItem(clave, JSON.stringify(nuevos)); setCasos(nuevos); form.reset();
-      setMensaje("Prioridad actualizada para la solicitud #" + id + ".");
-    } catch (error) { setMensaje(error instanceof Error ? error.message : "No se pudo clasificar."); }
-  }
-
-  function descargar() {
-    const url = URL.createObjectURL(new Blob([exportarCsv(visibles)], { type: "text/csv;charset=utf-8" }));
-    const enlace = document.createElement("a"); enlace.href = url; enlace.download = "solicitudes-mesapyme.csv"; enlace.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  return <main>
-    <div className="page-intro"><span className="eyebrow">Portal de soporte</span><h1>Gestiona tus solicitudes</h1><p>Cuéntanos qué necesitas y sigue el avance de cada caso.</p></div>
-    <div className="demo-note"><strong>Entorno de demostración</strong><p>Usa datos ficticios. Las solicitudes se guardan solo en este navegador y no se comparten con otros usuarios. Los roles y el inicio de sesión aún no están integrados.</p></div>
-    <section aria-labelledby="nueva-solicitud"><div className="section-heading"><span className="step-number">1</span><div><h2 id="nueva-solicitud">Registra tu solicitud</h2><p>Describe el problema para que el equipo de soporte pueda revisarlo.</p></div></div>
-      <form onSubmit={registrar}>
-        <label>Asunto<Input required name="titulo" maxLength={150} placeholder="Ej.: No puedo acceder a mi correo" /><span className="field-hint">Resume el problema en una frase.</span></label>
-        <div className="campo-categoria">
-          <label htmlFor="categoria">Categoría</label>
-          <Select name="categoria" value={categoria} onValueChange={setCategoria}>
-            <SelectTrigger id="categoria"><SelectValue /></SelectTrigger>
-            <SelectContent position="popper">
-              <SelectItem value="Accesos">Accesos</SelectItem>
-              <SelectItem value="Equipos">Equipos</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <label>Descripción<Textarea required name="descripcion" maxLength={2000} rows={4} placeholder="¿Qué ocurrió? Incluye los detalles que ayuden a entender el problema." /><span className="field-hint">Evita incluir contraseñas u otros datos sensibles.</span></label>
-        <div className="form-footer"><Button type="submit">Registrar solicitud</Button><span>Después podrás consultar el caso y continuar con su atención.</span></div>
-      </form>
-    </section>
-    <div className="status-message" role="status" aria-live="polite">{mensaje && <p>{mensaje}</p>}</div>
-    <section><div className="section-heading"><span className="step-number">2</span><div><h2>Busca y sigue tus solicitudes</h2><p>Usa los filtros para encontrar un caso o revisa el listado completo.</p></div></div>
-      <p className="results-count">Total: {casos.length} · Resultados: {visibles.length} · Cerradas: {casos.filter(c => c.estado === "Cerrada").length}</p>
-      <div className="filtros">
-        <label>Estado<select value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)}><option value="">Todos</option>{["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"].map(e => <option key={e}>{e}</option>)}</select></label>
-        <label>Prioridad<select value={filtroPrioridad} onChange={e => setFiltroPrioridad(e.target.value)}><option value="">Todas</option>{["Baja", "Media", "Alta", "Crítica"].map(e => <option key={e}>{e}</option>)}</select></label>
-        <label>Responsable<Input value={filtroResponsable} onChange={e => setFiltroResponsable(e.target.value)} /></label>
+    <aside className="sidebar">
+      <a className="brand" href={sesion ? "#/" : "#/acceso"} aria-label="MesaPyme, ir al inicio">
+        <span className="brand-mark"><LifeBuoy /></span>
+        <span><strong>MesaPyme</strong><small>Soporte para tu equipo</small></span>
+      </a>
+      {sesion && <nav className="side-nav" aria-label="Principal">
+        {admin && <a href="#/resumen" aria-current={actual("resumen")}><LayoutDashboard /> Resumen</a>}
+        <a href={admin ? "#/" : "#/mis-solicitudes"} aria-current={actual("lista")}><Inbox /> {admin ? "Solicitudes" : "Mis solicitudes"} {listo && abiertas > 0 && <span className="count" aria-label={`${abiertas} abiertas`}>{abiertas}</span>}</a>
+        <a href="#/nueva" aria-current={actual("nueva")}><Plus /> Nueva solicitud</a>
+        {admin && <>
+          <span className="side-group">Administración</span>
+          <a href="#/categorias" aria-current={actual("categorias")}><Settings2 /> Categorías y plazos</a>
+          <a href="#/alertas" aria-current={actual("alertas")}><BellRing /> Alertas {pendientes > 0 && <span className="count count-alert" aria-label={`${pendientes} pendientes`}>{pendientes}</span>}</a>
+        </>}
+      </nav>}
+      {sesion ? <div className="side-user">
+        <span className="avatar" aria-hidden="true">{iniciales(nombre)}</span>
+        <span className="side-user-name"><strong>{sesion.rol}</strong><small>{admin ? "Cuenta demo" : `${nombre} · demo`}</small></span>
+        <button type="button" className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={salir}><LogOut /></button>
       </div>
-      <div className="filter-actions"><Button type="button" onClick={() => { setFiltroEstado(""); setFiltroPrioridad(""); setFiltroResponsable(""); }}>Limpiar filtros</Button><Button type="button" onClick={descargar}>Exportar resultados CSV</Button></div>
-    </section>
-    <section id="solicitudes"><div className="section-heading"><span className="step-number">3</span><div><h2>Revisa el detalle y los próximos pasos</h2><p>Abre una solicitud para consultar su estado y continuar con la atención.</p></div></div>
-      {casos.length === 0 && <div className="empty-state"><strong>Aún no hay solicitudes registradas</strong><p>Completa el formulario de arriba para crear tu primer caso.</p></div>}
-      {casos.length > 0 && visibles.length === 0 && <div className="empty-state"><strong>No encontramos coincidencias</strong><p>Prueba con otros filtros o límpialos para ver todas las solicitudes.</p><Button type="button" onClick={() => { setFiltroEstado(""); setFiltroPrioridad(""); setFiltroResponsable(""); }}>Limpiar filtros</Button></div>}
-      {visibles.map(caso => <details className="ticket" key={caso.id} open={casoAbierto === caso.id} onToggle={event => { if (event.currentTarget.open) setCasoAbierto(caso.id); else if (casoAbierto === caso.id) setCasoAbierto(null); }}>
-        <summary><span><strong>#{caso.id} · {caso.titulo}</strong><span className="ticket-meta">{caso.categoria} · Prioridad {caso.prioridad}</span></span><span className="status-badge">{caso.estado}</span></summary>
-        <p>{caso.categoria} · Prioridad {caso.prioridad}</p>
-        <p>{new Date(caso.fecha).toLocaleString("es-CL")}<br />{caso.descripcion}</p>
-        {caso.responsable && <p>Responsable: {caso.responsable}</p>}
-        <div className="next-step"><strong>{caso.estado === "Nueva" ? "Siguiente paso: asignar responsable" : caso.estado === "Asignada" ? "Siguiente paso: iniciar la atención" : caso.estado === "En atención" ? "Siguiente paso: registrar la solución" : caso.estado === "Resuelta" ? "Siguiente paso: confirmar o reabrir" : "Solicitud cerrada"}</strong><p>{caso.estado === "Nueva" ? "Ingresa el nombre del técnico que atenderá este caso." : caso.estado === "Asignada" ? "El responsable puede iniciar la revisión de la solicitud." : caso.estado === "En atención" ? "Completa el diagnóstico y la solución aplicada." : caso.estado === "Resuelta" ? "Revisa la solución registrada y confirma el cierre o explica por qué debe reabrirse." : "La atención terminó. Puedes consultar el historial y los comentarios."}</p></div>
-        {caso.estado !== "Cerrada" && <form className="action-form" key={caso.estado} onSubmit={event => gestionar(event, caso.id)}>
-          {caso.estado === "Nueva" && <><label>Técnico responsable<Input required name="detalle" maxLength={100} placeholder="Nombre del responsable"/></label><Button value="Asignar">Asignar responsable</Button></>}
-          {caso.estado === "Asignada" && <Button value="Atender">Iniciar atención</Button>}
-          {caso.estado === "En atención" && <><label>Diagnóstico<Textarea required name="detalle" placeholder="¿Cuál fue la causa?"/></label><label>Solución aplicada<Textarea required name="solucion" placeholder="¿Qué se hizo para resolverlo?"/></label><Button value="Resolver">Registrar solución</Button></>}
-          {caso.estado === "Resuelta" && <><Button value="Confirmar">Confirmar y cerrar</Button><label>Motivo de reapertura<Input name="detalle" placeholder="Completa este campo solo si necesitas reabrir"/></label><Button value="Reabrir">Reabrir solicitud</Button></>}
-        </form>}
-        {!!caso.historial?.length && <><h3>Historial de atención</h3><ol>{caso.historial.map((paso, i) =>
-          <li key={i}>{new Date(paso.fecha).toLocaleString("es-CL")} · {paso.accion} {paso.detalle}</li>)}</ol></>}
-        {!['Resuelta', 'Cerrada', 'Cancelada'].includes(caso.estado) && <details><summary>Clasificar prioridad</summary>
-          <p>Escala: 1 baja, 2 media, 3 alta. La prioridad resulta de multiplicar impacto por urgencia.</p>
-          <form onSubmit={event => priorizar(event, caso.id)}>
-            <label>Impacto<select name="impacto" defaultValue="2"><option>1</option><option>2</option><option>3</option></select></label>
-            <label>Urgencia<select name="urgencia" defaultValue="2"><option>1</option><option>2</option><option>3</option></select></label>
-            <label>Autor<Input name="clasificador" required maxLength={100}/></label>
-            <label>Motivo<Input name="motivo" required maxLength={500}/></label>
-            <Button>Actualizar prioridad</Button>
-          </form></details>}
-        <h3>Conversación</h3><p className="field-hint">Agrega antecedentes o comentarios al caso cuando sea necesario.</p>
-        {caso.comentarios?.length ? <ol>{caso.comentarios.map((comentario, i) => <li key={i}><strong>{comentario.autor}</strong> · {new Date(comentario.fecha).toLocaleString("es-CL")}<p>{comentario.texto}</p></li>)}</ol> : <p>Sin comentarios.</p>}
-        <form onSubmit={event => comentar(event, caso.id)}>
-          <label>Autor<Input required name="autor" maxLength={100}/></label>
-          <label>Comentario<Textarea required name="comentario" maxLength={2000}/></label>
-          <Button>Agregar comentario</Button>
-        </form>
+      : <div className="side-note">
+        <span className="side-note-title"><ShieldCheck /> Modo demostración</span>
+        <p>El acceso y los roles son simulados. Los datos se guardan en este navegador.</p>
+      </div>}
+    </aside>
 
-      </details>)}
+    <main id="contenido" className="content">
+      {contenido()}
+      <footer className="site-footer">MesaPyme · Prototipo académico con datos ficticios guardados en este navegador</footer>
+    </main>
+
+    <div className="toast-region" role="status" aria-live="polite">
+      {aviso && <div className={"toast " + aviso.tipo}>
+        {aviso.tipo === "ok" ? <CheckCircle2 /> : <AlertTriangle />}
+        <p>{aviso.texto}</p>
+        <button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={() => setAviso(null)}><X /></button>
+      </div>}
+    </div>
+  </div>;
+}
+
+/* ---------- Vista: listado ---------- */
+
+function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: TituloRef; onEjemplos: () => void }) {
+  const [busqueda, setBusqueda] = useState("");
+  const [estado, setEstado] = useState("");
+  const [prioridad, setPrioridad] = useState("");
+  const [responsable, setResponsable] = useState("");
+  const q = busqueda.trim().replace(/^#/, "").toLocaleLowerCase("es-CL");
+  const visibles = filtrarCasos(casos, estado, prioridad, responsable)
+    .filter(c => !q || String(c.id) === q || c.titulo.toLocaleLowerCase("es-CL").includes(q));
+  const hayFiltros = !!(busqueda || estado || prioridad || responsable);
+  const limpiar = () => { setBusqueda(""); setEstado(""); setPrioridad(""); setResponsable(""); };
+
+  const descargar = () => descargarCsv(exportarCsv(visibles), "solicitudes-mesapyme.csv");
+
+  const resumen = [
+    { label: "Abiertas", valor: casos.filter(c => c.estado !== "Cerrada").length, nota: "Aún en curso" },
+    { label: "Alta prioridad", valor: casos.filter(c => c.estado !== "Cerrada" && (c.prioridad === "Alta" || c.prioridad === "Crítica")).length, nota: "Alta o crítica, abiertas" },
+    { label: "Por confirmar", valor: casos.filter(c => c.estado === "Resuelta").length, nota: "Esperan tu confirmación" },
+    { label: "Cerradas", valor: casos.filter(c => c.estado === "Cerrada").length, nota: "Atención terminada" },
+  ];
+
+  return <>
+    <Encabezado tituloRef={tituloRef} titulo="Solicitudes" migas={<span>Inicio</span>}
+      descripcion="Registra problemas de accesos o equipos y sigue su atención hasta el cierre."
+      acciones={<>
+        <Button type="button" variant="outline" disabled={!visibles.length} onClick={descargar}><Download /> Exportar CSV</Button>
+        <Button asChild><a href="#/nueva"><Plus /> Nueva solicitud</a></Button>
+      </>} />
+
+    <section className="stats" aria-label="Resumen">
+      {resumen.map(s => <div key={s.label} className="stat">
+        <span className="stat-label">{s.label}</span>
+        <strong className="stat-value">{s.valor}</strong>
+        <span className="stat-note">{s.nota}</span>
+      </div>)}
     </section>
-  </main>;
+
+    <section className="card" aria-labelledby="listado-titulo">
+      <h2 id="listado-titulo" className="sr-only">Listado de solicitudes</h2>
+      <div className="toolbar">
+        <label className="search">
+          <span className="sr-only">Buscar por número o asunto</span>
+          <Search aria-hidden="true" />
+          <Input type="search" value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar por número o asunto" />
+        </label>
+        <label className="toolbar-field"><span className="sr-only">Estado</span>
+          <select value={estado} onChange={e => setEstado(e.target.value)}><option value="">Todos los estados</option>{ESTADOS.map(e => <option key={e}>{e}</option>)}</select>
+        </label>
+        <label className="toolbar-field"><span className="sr-only">Prioridad</span>
+          <select value={prioridad} onChange={e => setPrioridad(e.target.value)}><option value="">Todas las prioridades</option>{PRIORIDADES.map(e => <option key={e}>{e}</option>)}</select>
+        </label>
+        <label className="toolbar-field"><span className="sr-only">Responsable</span>
+          <Input value={responsable} onChange={e => setResponsable(e.target.value)} placeholder="Responsable" />
+        </label>
+      </div>
+
+      {casos.length === 0 ? <div className="empty">
+        <span className="empty-icon"><ClipboardList /></span>
+        <strong>Aún no hay solicitudes</strong>
+        <p>Registra tu primer caso o carga algunos ejemplos para recorrer el portal.</p>
+        <div className="empty-actions">
+          <Button asChild><a href="#/nueva"><Plus /> Registrar una solicitud</a></Button>
+          <Button type="button" variant="outline" onClick={onEjemplos}>Cargar ejemplos</Button>
+        </div>
+      </div>
+      : visibles.length === 0 ? <div className="empty">
+        <span className="empty-icon"><Search /></span>
+        <strong>No hay coincidencias</strong>
+        <p>Prueba con otros filtros o límpialos para ver todas las solicitudes.</p>
+        <div className="empty-actions"><Button type="button" variant="outline" onClick={limpiar}><RotateCcw /> Limpiar filtros</Button></div>
+      </div>
+      : <div className="table-wrap">
+        <table className="table">
+          <thead><tr><th scope="col">N.º</th><th scope="col">Asunto</th><th scope="col">Estado</th><th scope="col">Prioridad</th><th scope="col">Responsable</th><th scope="col">Registrada</th><th scope="col"><span className="sr-only">Abrir</span></th></tr></thead>
+          <tbody>
+            {visibles.map(c => <tr key={c.id} onClick={() => ir(`#/solicitud/${c.id}`)}>
+              <td className="cell-id">#{c.id}</td>
+              <td className="cell-subject"><a href={`#/solicitud/${c.id}`} onClick={e => e.stopPropagation()}>{c.titulo}</a><span>{c.categoria}</span></td>
+              <td data-label="Estado"><Estado estado={c.estado} /></td>
+              <td data-label="Prioridad"><Prioridad prioridad={c.prioridad} /></td>
+              <td data-label="Responsable"><Persona nombre={c.responsable} /></td>
+              <td data-label="Registrada" className="cell-date"><time dateTime={c.fecha} title={fecha(c.fecha)}>{fechaCorta(c.fecha)}</time></td>
+              <td className="cell-go" aria-hidden="true"><ChevronRight /></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>}
+
+      {casos.length > 0 && <div className="table-foot">
+        <span>Mostrando <strong>{visibles.length}</strong> de {casos.length} · Más recientes primero</span>
+        {hayFiltros && <button type="button" className="link-btn" onClick={limpiar}><RotateCcw /> Limpiar filtros</button>}
+      </div>}
+    </section>
+  </>;
 }
