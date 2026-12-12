@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  PRIORIDADES, cambiarEstadoCategoria, estaVencido, exportarCsv, filtrarCasos, guardarCategoria, nuevaVersionPolitica,
+  PRIORIDADES, alertaReconocida, cambiarEstadoCategoria, estaVencido, exportarCsv, filtrarCasos, guardarCategoria, nuevaVersionPolitica,
   politicaVigente, reconocerAlerta, tiempoMedioHoras, vencimiento, versionActual, type Caso,
 } from "@/lib/model";
 import {
@@ -17,14 +17,16 @@ import {
   type Configuracion, type Rol, type TituloRef,
 } from "@/components/piezas";
 
-const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"];
-const FINALIZADOS = ["Resuelta", "Cerrada"];
+const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada", "Cancelada"];
+const FINALIZADOS = ["Resuelta", "Cerrada", "Cancelada"];
 const POR_PAGINA = 10;
 const Inicio = () => <><a href="#/">Inicio</a><ChevronRight aria-hidden="true" /></>;
 
 /* ---------- Acceso ---------- */
 
-export function Acceso({ tituloRef, onIngresar }: { tituloRef: TituloRef; onIngresar: (rol: Rol) => void }) {
+import { TECNICOS } from "@/components/piezas";
+export function Acceso({ tituloRef, onIngresar }: { tituloRef: TituloRef; onIngresar: (rol: Rol, tecnico?: string) => void }) {
+  const [tecnico, elegir] = useState(TECNICOS[0]);
   const [rol, setRol] = useState<Rol>("Solicitante");
   return <>
     <Encabezado tituloRef={tituloRef} titulo="Acceso a MesaPyme" migas={<span>Demostración local</span>} />
@@ -34,15 +36,16 @@ export function Acceso({ tituloRef, onIngresar }: { tituloRef: TituloRef; onIngr
       <h2 id="bienvenida" className="auth-title">Bienvenido a MesaPyme</h2>
       <p className="auth-lede">Gestiona solicitudes y conoce su avance en un solo lugar.</p>
 
-      <form className="stack" onSubmit={e => { e.preventDefault(); onIngresar(rol); }}>
+      <form className="stack" onSubmit={e => { e.preventDefault(); onIngresar(rol, rol === "Técnico" ? tecnico : undefined); }}>
         <fieldset className="field">
           <legend className="field-label">Ingresar como</legend>
-          <div className="segmented segmented-2">
-            {(["Solicitante", "Administrador"] as Rol[]).map(r => <label key={r}>
+          <div className="segmented">
+            {(["Solicitante", "Técnico", "Administrador"] as Rol[]).map(r => <label key={r}>
               <input type="radio" name="rol" checked={rol === r} onChange={() => setRol(r)} /><span>{r}</span>
             </label>)}
           </div>
         </fieldset>
+        {rol === "Técnico" && <Campo etiqueta="Técnico de demostración"><select value={tecnico} onChange={e => elegir(e.target.value)}>{TECNICOS.map(t => <option key={t}>{t}</option>)}</select></Campo>}
         <Button type="submit" className="btn-block"><LogIn /> Entrar a la demostración</Button>
       </form>
 
@@ -106,8 +109,8 @@ export function Resumen({ casos, config, tituloRef }: { casos: Caso[]; config: C
   return <>
     <Encabezado tituloRef={tituloRef} titulo="Resumen de soporte"
       migas={<><Inicio /><span aria-current="page">Resumen</span></>}
-      descripcion={<>Información sincronizada a las {sincronizado}</>}
-      acciones={<Button type="button" disabled={!filtrados.length} onClick={() => descargarCsv(exportarCsv(filtrados), "resumen-mesapyme.csv")}><Download /> Exportar CSV</Button>} />
+      descripcion={<>Consulta local a las {sincronizado}</>}
+      acciones={<Button type="button" onClick={() => descargarCsv(exportarCsv(filtrados), "resumen-mesapyme.csv")}><Download /> Exportar CSV</Button>} />
 
     <section className="stats" aria-label="Indicadores">
       {indicadores.map(s => <div key={s.label} className="stat" data-alerta={s.alerta || undefined}>
@@ -165,7 +168,7 @@ export function Resumen({ casos, config, tituloRef }: { casos: Caso[]; config: C
 
 /* ---------- Categorías y plazos ---------- */
 
-type Guardar = (config: Configuracion, mensaje: string) => void;
+type Guardar = (config: Configuracion, mensaje: string) => Promise<void>;
 type Fallo = (error: unknown, porDefecto: string) => void;
 
 export function Configuraciones({ config, tituloRef, onGuardar, fallo }: { config: Configuracion; tituloRef: TituloRef; onGuardar: Guardar; fallo: Fallo }) {
@@ -184,20 +187,20 @@ function Categorias({ config, onGuardar, fallo }: { config: Configuracion; onGua
   const [seleccion, setSeleccion] = useState(config.categorias[0]?.nombre ?? "");
   const actual = config.categorias.find(c => c.nombre === seleccion);
 
-  function guardar(event: FormEvent<HTMLFormElement>) {
+  async function guardar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const datos = new FormData(event.currentTarget);
     const nombre = String(datos.get("nombre") ?? "").trim();
     try {
       const categorias = guardarCategoria(config.categorias, nombre, String(datos.get("descripcion") ?? ""), actual?.nombre ?? "");
-      onGuardar({ ...config, categorias }, actual ? `Categoría «${nombre}» actualizada.` : `Categoría «${nombre}» creada.`);
+      await onGuardar({ ...config, categorias }, actual ? `Categoría «${nombre}» actualizada.` : `Categoría «${nombre}» creada.`);
       setSeleccion(nombre);
     } catch (e) { fallo(e, "No se pudo guardar la categoría."); }
   }
-  function alternar() {
+  async function alternar() {
     if (!actual) return;
     try {
-      onGuardar({ ...config, categorias: cambiarEstadoCategoria(config.categorias, actual.nombre, !actual.activa) },
+      await onGuardar({ ...config, categorias: cambiarEstadoCategoria(config.categorias, actual.nombre, !actual.activa) },
         actual.activa ? `Categoría «${actual.nombre}» desactivada.` : `Categoría «${actual.nombre}» activada.`);
     } catch (e) { fallo(e, "No se pudo cambiar la categoría."); }
   }
@@ -236,13 +239,13 @@ function Politicas({ config, onGuardar, fallo }: { config: Configuracion; onGuar
   const vigente = politicaVigente(config.politicas, prioridad, ahora);
   const versiones = config.politicas.filter(p => p.prioridad === prioridad).sort((a, b) => b.version - a.version);
 
-  function crear(event: FormEvent<HTMLFormElement>) {
+  async function crear(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const horas = Number(new FormData(form).get("horas"));
     try {
       const politicas = nuevaVersionPolitica(config.politicas, prioridad, horas);
-      onGuardar({ ...config, politicas }, `Prioridad ${prioridad.toLowerCase()}: versión ${versionActual(politicas, prioridad)} con ${horas} h.`);
+      await onGuardar({ ...config, politicas }, `Prioridad ${prioridad.toLowerCase()}: versión ${versionActual(politicas, prioridad)} con ${horas} h.`);
       form.reset();
     } catch (e) { fallo(e, "No se pudo crear la versión."); }
   }
@@ -284,17 +287,17 @@ function Politicas({ config, onGuardar, fallo }: { config: Configuracion; onGuar
 /* ---------- Alertas y seguimiento ---------- */
 
 export function alertasPendientes(casos: Caso[], config: Configuracion) {
-  return casos.filter(c => estaVencido(c, config.politicas) && !c.seguimiento?.length).length;
+  return casos.filter(c => c.alerta !== false && estaVencido(c, config.politicas) && !alertaReconocida(c)).length;
 }
 
 export function Alertas({ casos, config, tituloRef, autor, actualizar, ok, fallo }: {
   casos: Caso[]; config: Configuracion; tituloRef: TituloRef; autor: string;
-  actualizar: (id: number, cambio: (caso: Caso) => Caso) => Caso; ok: (texto: string) => void; fallo: Fallo;
+  actualizar: (id: number, cambio: (caso: Caso) => Caso, comando: Record<string,unknown>) => Promise<Caso>; ok: (texto: string) => void; fallo: Fallo;
 }) {
-  const alertas = casos.filter(c => estaVencido(c, config.politicas))
+  const alertas = casos.filter(c => c.alerta !== false && estaVencido(c, config.politicas))
     .sort((a, b) => (vencimiento(a, config.politicas) ?? "").localeCompare(vencimiento(b, config.politicas) ?? ""));
   const [seleccion, setSeleccion] = useState<number | null>(null);
-  const caso = alertas.find(c => c.id === seleccion) ?? alertas.find(c => !c.seguimiento?.length) ?? alertas[0];
+  const caso = alertas.find(c => c.id === seleccion) ?? alertas.find(c => !alertaReconocida(c)) ?? alertas[0];
 
   const encabezado = <Encabezado tituloRef={tituloRef} titulo="Alertas y seguimiento"
     migas={<><Inicio /><span aria-current="page">Alertas</span></>}
@@ -311,14 +314,15 @@ export function Alertas({ casos, config, tituloRef, autor, actualizar, ok, fallo
   </>;
 
   const limite = vencimiento(caso, config.politicas)!;
-  const reconocida = !!caso.seguimiento?.length;
-  const historial = [{ fecha: limite, autor: "Sistema", texto: "Escalamiento generado." }, ...(caso.seguimiento ?? [])].reverse();
+  const reconocida = alertaReconocida(caso);
+  const historial = [{ fecha: limite, autor: "Sistema", texto: "Plazo de resolución vencido." }, ...(caso.seguimiento ?? [])].reverse();
 
-  function reconocer(event: FormEvent<HTMLFormElement>) {
+  async function reconocer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     try {
-      actualizar(caso!.id, c => reconocerAlerta(c, String(new FormData(form).get("accion") ?? ""), autor));
+      const texto = String(new FormData(form).get("accion") ?? "");
+      await actualizar(caso!.id, c => reconocerAlerta(c, texto, autor), {accion:"Seguimiento",texto});
       form.reset(); setSeleccion(caso!.id); ok(`Seguimiento registrado en la solicitud #${caso!.id}.`);
     } catch (e) { fallo(e, "No se pudo registrar el seguimiento."); }
   }
@@ -332,7 +336,7 @@ export function Alertas({ casos, config, tituloRef, autor, actualizar, ok, fallo
           {alertas.map(a => <li key={a.id}>
             <button type="button" aria-pressed={a.id === caso.id} onClick={() => setSeleccion(a.id)}>
               <span><strong>#{a.id} · {a.titulo}</strong><small>Venció {fechaHora(vencimiento(a, config.politicas)!)}</small></span>
-              <span className="badge" data-estado={a.seguimiento?.length ? "Cerrada" : "Crítica"}>{a.seguimiento?.length ? "Reconocida" : "Pendiente"}</span>
+              <span className="badge" data-estado={alertaReconocida(a) ? "Cerrada" : "Crítica"}>{alertaReconocida(a) ? "Reconocida" : "Pendiente"}</span>
             </button>
           </li>)}
         </ul>

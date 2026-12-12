@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG NEXT_PUBLIC_MESA_MODE=demo
+ENV NEXT_PUBLIC_MESA_MODE=$NEXT_PUBLIC_MESA_MODE
 RUN npm run build
 
 FROM node:22-bookworm-slim

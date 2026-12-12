@@ -1,5 +1,7 @@
 "use client";
 
+import { api, cargar, guardarCambios, remoto } from "@/lib/remoto";
+import { TECNICOS } from "@/components/piezas";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle, BellRing, CheckCircle2, ChevronRight, ClipboardList, Download, Inbox, LayoutDashboard, LifeBuoy, LogOut,
@@ -22,7 +24,7 @@ import { Acceso, Alertas, Configuraciones, Resumen, SinPermiso, alertasPendiente
 type Aviso = { texto: string; tipo: "ok" | "error" } | null;
 type Vista = { nombre: "lista" | "nueva" | "acceso" | "resumen" | "categorias" | "alertas" } | { nombre: "detalle"; id: number };
 
-const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"];
+const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada", "Cancelada"];
 const PRIORIDADES = ["Baja", "Media", "Alta", "Crítica"];
 const RUTAS: Record<string, Vista["nombre"]> = { "#/mis-solicitudes": "lista", "#/nueva": "nueva", "#/acceso": "acceso", "#/resumen": "resumen", "#/categorias": "categorias", "#/alertas": "alertas" };
 const SOLO_ADMIN = ["resumen", "categorias", "alertas"];
@@ -75,7 +77,29 @@ export default function Portal() {
   const ok = (texto: string) => setAviso({ texto, tipo: "ok" });
   const fallo = (error: unknown, porDefecto: string) => setAviso({ texto: error instanceof Error ? error.message : porDefecto, tipo: "error" });
 
+  const [personal,setPersonal]=useState<{id:number,nombre:string}[]>([]);
+  const [errorAcceso,setErrorAcceso]=useState("");
+  const lectura=useRef(0);
+  async function refrescar(){
+    const n=++lectura.current;
+    const datos=await cargar();
+    if(n===lectura.current){
+      setConfig(datos.config);setPersonal(datos.tecnicos);setSesion(datos.usuario);setCasos(datos.casos);
+      setErrorAcceso("");setListo(true);
+    }
+    return datos.casos;
+  }
   useEffect(() => {
+    if(remoto){
+      const sincronizar=()=>refrescar().catch(error=>{
+        setSesion(null);setCasos([]);setConfig(null);setErrorAcceso(error.message);setListo(true);
+      });
+      const cambiar=()=>{setVista(leerVista());void sincronizar();};
+      cambiar();
+      window.addEventListener("hashchange",cambiar);
+      const timer=setInterval(sincronizar,30000);
+      return ()=>{clearInterval(timer);window.removeEventListener("hashchange",cambiar);};
+    }
     setConfig(leerConfig()); setSesion(leerSesion());
     try { setCasos(leer()); }
     catch { setAviso({ texto: "No se pudieron cargar las solicitudes guardadas.", tipo: "error" }); }
@@ -100,17 +124,31 @@ export default function Portal() {
   }, [aviso]);
 
   /** Lee lo guardado, aplica el cambio al caso y persiste. */
-  function actualizar(id: number, cambio: (caso: Caso) => Caso) {
+  async function actualizar(id: number, cambio: (caso: Caso) => Caso, comando: Record<string,unknown>) {
+    if(remoto){
+      const caso=casos.find(c=>c.id===id);
+      if(!caso)throw new Error("Caso no disponible.");
+      if(comando.accion==="Seguimiento")await api("alertas/"+id,comando);
+      else await api("solicitudes/"+id,{...comando,version:caso.version,tecnico:personal.find(t=>t.nombre===comando.tecnico)?.id});
+      const actualizado=(await refrescar()).find(c=>c.id===id);
+      if(!actualizado)throw new Error("Actualiza la bandeja.");
+      return actualizado;
+    }
     const actuales = leer();
     const caso = actuales.find(item => item.id === id);
-    if (!caso) throw new Error("Solicitud no encontrada.");
+    if (!visible(caso) || !caso) throw new Error("Solicitud no encontrada.");
     const nuevo = cambio(caso);
     const nuevos = actuales.map(item => item.id === id ? nuevo : item);
     guardar(nuevos); setCasos(nuevos);
     return nuevo;
   }
 
-  function registrar(datos: FormData) {
+  async function registrar(datos: FormData) {
+    if(remoto){
+      const categoria=config?.categorias.find(c=>c.nombre===datos.get("categoria"))?.id;
+      const {id}=await api("solicitudes",{titulo:datos.get("titulo"),descripcion:datos.get("descripcion"),categoria});
+      await refrescar();ir("#/solicitud/"+id);ok("Solicitud registrada.");return;
+    }
     const anteriores = leer();
     const activas = (config?.categorias ?? []).filter(c => c.activa).map(c => c.nombre);
     const siguiente = Math.max(0, ...anteriores.map(c => c.id)) + 1;
@@ -132,41 +170,52 @@ export default function Portal() {
     ok("Se cargaron 5 solicitudes de ejemplo con datos ficticios.");
   }
 
-  function guardarConfiguracion(nueva: Configuracion, mensaje: string) {
+  async function guardarConfiguracion(nueva: Configuracion, mensaje: string) {
+    if(remoto && config){await guardarCambios(config,nueva);await refrescar();ok(mensaje);return;}
     guardarConfig(nueva); setConfig(nueva); ok(mensaje);
   }
 
-  function ingresar(rol: Rol) {
-    const nueva = { rol }; guardarSesion(nueva); setSesion(nueva);
+  function ingresar(rol: Rol, tecnico?: string) {
+    const nueva = { rol, tecnico }; guardarSesion(nueva); setSesion(nueva);
     ok(`Ingresaste como ${rol.toLowerCase()}.`);
     ir(rol === "Administrador" ? "#/resumen" : "#/mis-solicitudes");
   }
 
   function salir() {
+    if(remoto){api("salir",{}).then(r=>window.location.assign(r.url)).catch(e=>fallo(e,"No se pudo salir."));return;}
     guardarSesion(null); setSesion(null); ir("#/acceso");
   }
 
   const admin = sesion?.rol === "Administrador";
-  const nombre = sesion ? NOMBRES[sesion.rol] : "";
+  const tecnico = sesion?.rol === "Técnico";
+  const nombre = sesion?.nombre ?? (tecnico ? sesion.tecnico! : sesion ? NOMBRES[sesion.rol] : "");
   /** El solicitante solo accede a las solicitudes que registró. */
-  const visible = (caso?: Caso) => caso && (admin || caso.solicitante === nombre) ? caso : undefined;
+  const visible = (caso?: Caso) => caso && (admin || (tecnico ? caso.responsable === nombre : caso.solicitante === nombre)) ? caso : undefined;
   const seccion = vista.nombre === "detalle" ? "lista" : vista.nombre;
-  const abiertas = casos.filter(c => c.estado !== "Cerrada" && (admin || c.solicitante === nombre)).length;
-  const pendientes = config ? alertasPendientes(casos, config) : 0;
+  const abiertas = casos.filter(c => !["Cancelada", "Cerrada"].includes(c.estado) && visible(c)).length;
+  const [, actualizarReloj] = useState(0);
+  useEffect(() => {
+    if (!admin) return;
+    const timer = setInterval(() => actualizarReloj(n => n + 1), 30000);
+    return () => clearInterval(timer);
+  }, [admin]);
+  const pendientes = admin && config ? alertasPendientes(casos, config) : 0;
   const actual = (nombre: string) => seccion === nombre ? "page" as const : undefined;
 
   function contenido() {
+    if(remoto && listo && !sesion)return <section className="card auth-card"><h1>Acceso a MesaPyme</h1><p role="status">{errorAcceso}</p><Button asChild><a href="/api/mesa/login">Ingresar con Auth0</a></Button></section>;
     if (!listo || !config) return <div className="loading" aria-busy="true" aria-label="Cargando" />;
     if (!sesion) return <Acceso tituloRef={tituloRef} onIngresar={ingresar} />;
+    if (vista.nombre === "nueva" && (admin || tecnico)) return <SinPermiso tituloRef={tituloRef} titulo="Nueva solicitud" />;
     if (SOLO_ADMIN.includes(vista.nombre) && !admin) return <SinPermiso tituloRef={tituloRef} titulo={TITULOS[vista.nombre]} />;
     switch (vista.nombre) {
       case "resumen": return <Resumen casos={casos} config={config} tituloRef={tituloRef} />;
       case "categorias": return <Configuraciones config={config} tituloRef={tituloRef} onGuardar={guardarConfiguracion} fallo={fallo} />;
       case "alertas": return <Alertas casos={casos} config={config} tituloRef={tituloRef} autor={sesion.rol} actualizar={actualizar} ok={ok} fallo={fallo} />;
-      case "nueva": return <NuevaSolicitud tituloRef={tituloRef} categorias={config.categorias.filter(c => c.activa)} politicas={config.politicas} admin={admin} onRegistrar={datos => { try { registrar(datos); } catch (e) { fallo(e, "No se pudo registrar la solicitud."); } }} />;
-      case "detalle": return <Detalle key={vista.id} caso={visible(casos.find(c => c.id === vista.id))} id={vista.id} tituloRef={tituloRef} politicas={config.politicas} admin={admin} nombre={nombre} actualizar={actualizar} ok={ok} fallo={fallo} />;
-      default: return admin
-        ? <Listado casos={casos} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />
+      case "nueva": return <NuevaSolicitud tituloRef={tituloRef} categorias={config.categorias.filter(c => c.activa)} politicas={config.politicas} admin={admin} onRegistrar={datos => { registrar(datos).catch(e=>fallo(e,"No se pudo registrar la solicitud.")); }} />;
+      case "detalle": return <Detalle disponibles={remoto ? personal.map(t=>t.nombre) : TECNICOS} tecnico={tecnico} key={vista.id} caso={visible(casos.find(c => c.id === vista.id))} id={vista.id} tituloRef={tituloRef} politicas={config.politicas} admin={admin} nombre={nombre} actualizar={actualizar} ok={ok} fallo={fallo} />;
+      default: return admin || tecnico
+        ? <Listado tecnico={tecnico} casos={tecnico ? casos.filter(visible) : casos} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />
         : <MisSolicitudes casos={casos} nombre={nombre} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />;
     }
   }
@@ -181,8 +230,8 @@ export default function Portal() {
       </a>
       {sesion && <nav className="side-nav" aria-label="Principal">
         {admin && <a href="#/resumen" aria-current={actual("resumen")}><LayoutDashboard /> Resumen</a>}
-        <a href={admin ? "#/" : "#/mis-solicitudes"} aria-current={actual("lista")}><Inbox /> {admin ? "Solicitudes" : "Mis solicitudes"} {listo && abiertas > 0 && <span className="count" aria-label={`${abiertas} abiertas`}>{abiertas}</span>}</a>
-        <a href="#/nueva" aria-current={actual("nueva")}><Plus /> Nueva solicitud</a>
+        <a href={admin ? "#/" : "#/mis-solicitudes"} aria-current={actual("lista")}><Inbox /> {admin ? "Solicitudes" : tecnico ? "Mis asignaciones" : "Mis solicitudes"} {listo && abiertas > 0 && <span className="count" aria-label={`${abiertas} abiertas`}>{abiertas}</span>}</a>
+        {!admin && !tecnico && <a href="#/nueva" aria-current={actual("nueva")}><Plus /> Nueva solicitud</a>}
         {admin && <>
           <span className="side-group">Administración</span>
           <a href="#/categorias" aria-current={actual("categorias")}><Settings2 /> Categorías y plazos</a>
@@ -191,10 +240,10 @@ export default function Portal() {
       </nav>}
       {sesion ? <div className="side-user">
         <span className="avatar" aria-hidden="true">{iniciales(nombre)}</span>
-        <span className="side-user-name"><strong>{sesion.rol}</strong><small>{admin ? "Cuenta demo" : `${nombre} · demo`}</small></span>
+        <span className="side-user-name"><strong>{sesion.rol}</strong><small>{remoto ? nombre : admin ? "Cuenta demo" : `${nombre} · demo`}</small></span>
         <button type="button" className="icon-btn" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={salir}><LogOut /></button>
       </div>
-      : <div className="side-note">
+      : remoto ? null : <div className="side-note">
         <span className="side-note-title"><ShieldCheck /> Modo demostración</span>
         <p>El acceso y los roles son simulados. Los datos se guardan en este navegador.</p>
       </div>}
@@ -202,7 +251,7 @@ export default function Portal() {
 
     <main id="contenido" className="content">
       {contenido()}
-      <footer className="site-footer">MesaPyme · Prototipo académico con datos ficticios guardados en este navegador</footer>
+      <footer className="site-footer">{remoto ? "MesaPyme · Portal de soporte" : "MesaPyme · Prototipo académico con datos ficticios guardados en este navegador"}</footer>
     </main>
 
     <div className="toast-region" role="status" aria-live="polite">
@@ -217,7 +266,7 @@ export default function Portal() {
 
 /* ---------- Vista: listado ---------- */
 
-function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: TituloRef; onEjemplos: () => void }) {
+function Listado({ casos, tituloRef, onEjemplos, tecnico }: { tecnico: boolean; casos: Caso[]; tituloRef: TituloRef; onEjemplos: () => void }) {
   const [busqueda, setBusqueda] = useState("");
   const [estado, setEstado] = useState("");
   const [prioridad, setPrioridad] = useState("");
@@ -231,18 +280,18 @@ function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: T
   const descargar = () => descargarCsv(exportarCsv(visibles), "solicitudes-mesapyme.csv");
 
   const resumen = [
-    { label: "Abiertas", valor: casos.filter(c => c.estado !== "Cerrada").length, nota: "Aún en curso" },
-    { label: "Alta prioridad", valor: casos.filter(c => c.estado !== "Cerrada" && (c.prioridad === "Alta" || c.prioridad === "Crítica")).length, nota: "Alta o crítica, abiertas" },
+    { label: "Abiertas", valor: casos.filter(c => !["Cancelada", "Cerrada"].includes(c.estado)).length, nota: "Aún en curso" },
+    { label: "Alta prioridad", valor: casos.filter(c => !["Cancelada", "Cerrada"].includes(c.estado) && (c.prioridad === "Alta" || c.prioridad === "Crítica")).length, nota: "Alta o crítica, abiertas" },
     { label: "Por confirmar", valor: casos.filter(c => c.estado === "Resuelta").length, nota: "Esperan tu confirmación" },
     { label: "Cerradas", valor: casos.filter(c => c.estado === "Cerrada").length, nota: "Atención terminada" },
   ];
 
   return <>
-    <Encabezado tituloRef={tituloRef} titulo="Solicitudes" migas={<span>Inicio</span>}
-      descripcion="Registra problemas de accesos o equipos y sigue su atención hasta el cierre."
+    <Encabezado tituloRef={tituloRef} titulo={tecnico ? "Mis asignaciones" : "Solicitudes"} migas={<span>Inicio</span>}
+      descripcion="Consulta las solicitudes y sigue su atención hasta el cierre."
       acciones={<>
-        <Button type="button" variant="outline" disabled={!visibles.length} onClick={descargar}><Download /> Exportar CSV</Button>
-        <Button asChild><a href="#/nueva"><Plus /> Nueva solicitud</a></Button>
+        <Button type="button" variant="outline" onClick={descargar}><Download /> Exportar CSV</Button>
+
       </>} />
 
     <section className="stats" aria-label="Resumen">
@@ -275,10 +324,10 @@ function Listado({ casos, tituloRef, onEjemplos }: { casos: Caso[]; tituloRef: T
       {casos.length === 0 ? <div className="empty">
         <span className="empty-icon"><ClipboardList /></span>
         <strong>Aún no hay solicitudes</strong>
-        <p>Registra tu primer caso o carga algunos ejemplos para recorrer el portal.</p>
+        <p>Las solicitudes aparecerán aquí cuando estén disponibles.</p>
         <div className="empty-actions">
-          <Button asChild><a href="#/nueva"><Plus /> Registrar una solicitud</a></Button>
-          <Button type="button" variant="outline" onClick={onEjemplos}>Cargar ejemplos</Button>
+
+          {!remoto && !tecnico && <Button type="button" variant="outline" onClick={onEjemplos}>Cargar ejemplos</Button>}
         </div>
       </div>
       : visibles.length === 0 ? <div className="empty">

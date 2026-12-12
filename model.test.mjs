@@ -124,3 +124,31 @@ test('Actividad solo durante la atención y la solución se lee del historial', 
   assert.deepEqual([ultimaSolucion(caso).diagnostico, ultimaSolucion(caso).solucion], ['Cuenta bloqueada', 'Se desbloqueó · y se verificó']);
   assert.throws(() => registrarActividad(caso, 'Algo', 'Diego'));
 });
+
+import { modificarPropia, alertaReconocida } from './lib/model.ts';
+const propio = {...crearSolicitud('Correo','Sin acceso','Accesos',8,'2026-12-01T00:00:00.000Z'),solicitante:'Ana'};
+test('CP-08 y CP-09 mantienen ID e historial y no cuentan canceladas vencidas',()=>{
+  const editado = modificarPropia(propio,'Ana','Editar',' Bloqueada ');
+  assert.equal(editado.descripcion,'Bloqueada');
+  const cancelado = modificarPropia(avanzar(editado,'Asignar','Diego'),'Ana','Cancelar','Duplicado');
+  assert.deepEqual([cancelado.id,cancelado.estado,cancelado.historial.length],[8,'Cancelada',3]);
+  assert.equal(estaVencido(cancelado,politicasIniciales(),'2026-12-10'),false);
+  assert.throws(()=>avanzar(cancelado,'Atender',''));
+});
+test('CP-10 y CP-12 deniegan edición tardía o ajena en el modelo',()=>{
+  const atendido = avanzar(avanzar(propio,'Asignar','Diego'),'Atender','');
+  for(const accion of ['Editar','Cancelar']){
+    assert.throws(()=>modificarPropia(atendido,'Ana',accion,'Cambio'));
+    assert.throws(()=>modificarPropia(propio,'Otro',accion,'Cambio'));
+    assert.throws(()=>modificarPropia(propio,'Ana',accion,' '));
+  }
+});
+test('CP-41 vuelve a dejar pendiente el seguimiento tras reabrir',()=>{
+  const activo = avanzar(avanzar(propio,'Asignar','Diego'),'Atender','');
+  const visto = reconocerAlerta(activo,'Priorizar','Admin','2026-12-03T11:00:00Z');
+  assert.equal(alertaReconocida(visto),true);
+  const abierto = avanzar(avanzar(visto,'Resolver','Causa','Acción','2026-12-03T12:00:00Z'),'Reabrir','Persiste','','2026-12-03T13:00:00Z');
+  assert.equal(alertaReconocida(abierto),false);
+  assert.equal(abierto.seguimiento.length,1);
+  assert.equal(alertaReconocida(reconocerAlerta(abierto,'Revisar','Admin','2026-12-03T14:00:00Z')),true);
+});
