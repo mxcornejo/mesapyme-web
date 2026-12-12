@@ -52,7 +52,7 @@ export function Acceso({ tituloRef, onIngresar }: { tituloRef: TituloRef; onIngr
       <div className="auth-notes">
         <p>Elige un rol para explorar las opciones disponibles en este navegador.</p>
       </div>
-      <p className="aside-tip"><ShieldCheck /> Demostración: no hay conexión con Auth0. Ingresas directamente con el rol elegido.</p>
+      <p className="aside-tip"><ShieldCheck /> Demostración: el inicio de sesión es simulado. Ingresas directamente con el rol elegido.</p>
 
     </section>
   </>;

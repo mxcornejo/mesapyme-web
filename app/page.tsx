@@ -203,7 +203,7 @@ export default function Portal() {
   const actual = (nombre: string) => seccion === nombre ? "page" as const : undefined;
 
   function contenido() {
-    if(remoto && listo && !sesion)return <section className="card auth-card"><h1>Acceso a MesaPyme</h1><p role="status">{errorAcceso}</p><Button asChild><a href="/api/mesa/login">Ingresar con Auth0</a></Button></section>;
+    if(remoto && listo && !sesion)return <section className="card auth-card"><h1>Acceso a MesaPyme</h1><p role="status">{errorAcceso}</p><Button asChild><a href="/api/mesa/login">Ingresar con Microsoft</a></Button></section>;
     if (!listo || !config) return <div className="loading" aria-busy="true" aria-label="Cargando" />;
     if (!sesion) return <Acceso tituloRef={tituloRef} onIngresar={ingresar} />;
     if (vista.nombre === "nueva" && (admin || tecnico)) return <SinPermiso tituloRef={tituloRef} titulo="Nueva solicitud" />;

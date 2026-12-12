@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomBytes, createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash, createHmac, timingSafeEqual, createPublicKey, verify } from "node:crypto";
 
 const cookie = { httpOnly:true, secure:true, sameSite:"lax" as const, path:"/" };
 const random = () => randomBytes(32).toString("base64url");
@@ -9,31 +9,55 @@ function firma(data:string) {
 type Contexto={params:Promise<{ruta:string[]}>};
 const error=(status:number)=>NextResponse.json({error:status},{status});
 async function atender(req:NextRequest,ctx:Contexto){
- const {AUTH0_DOMAIN,AUTH0_CLIENT_ID,AUTH0_CLIENT_SECRET,APP_URL,INTERNAL_KEY,SESSION_KEY}=process.env;
- if (!AUTH0_DOMAIN || !AUTH0_CLIENT_ID || !AUTH0_CLIENT_SECRET || !APP_URL?.startsWith("https://") || !INTERNAL_KEY || !SESSION_KEY || SESSION_KEY.length<32) return error(503);
- const base="https://"+AUTH0_DOMAIN, callback=APP_URL+"/api/mesa/callback";
+ const {B2C_TENANT,B2C_POLICY,ENTRA_CLIENT_ID,ENTRA_CLIENT_SECRET,APP_URL,INTERNAL_KEY,SESSION_KEY}=process.env;
+ if (!B2C_TENANT || !B2C_POLICY || !ENTRA_CLIENT_ID || !ENTRA_CLIENT_SECRET || !APP_URL?.startsWith("https://") || !INTERNAL_KEY || !SESSION_KEY || SESSION_KEY.length<32) return error(503);
+ if(!/^[a-zA-Z0-9-]+$/.test(B2C_TENANT)||!/^B2C_1_[a-zA-Z0-9_]+$/i.test(B2C_POLICY))return error(503);
+ const authority="https://"+B2C_TENANT+".b2clogin.com/"+B2C_TENANT+".onmicrosoft.com/"+B2C_POLICY;
+ const callback=APP_URL+"/api/mesa/callback";
+ let meta:{issuer:string;authorization_endpoint:string;token_endpoint:string;jwks_uri:string;end_session_endpoint:string};
+ try {
+  const response=await fetch(authority+"/v2.0/.well-known/openid-configuration",{signal:AbortSignal.timeout(10000),next:{revalidate:3600}});
+  if(!response.ok)return error(503);
+  meta=await response.json();
+  for(const url of [meta.authorization_endpoint,meta.token_endpoint,meta.jwks_uri,meta.end_session_endpoint]){
+   if(new URL(url).hostname!==B2C_TENANT.toLowerCase()+".b2clogin.com")return error(503);
+  }
+ } catch {return error(503);}
  const path=(await ctx.params).ruta.join("/");
  const post=req.method==="POST";
  if(post && req.headers.get("origin")!==APP_URL)return error(403);
  if(!post && path==="login"){
-  const state=random(),verifier=random();
-  const query=new URLSearchParams({response_type:"code",client_id:AUTH0_CLIENT_ID,redirect_uri:callback,scope:"openid profile",state,code_challenge_method:"S256",code_challenge:createHash("sha256").update(verifier).digest("base64url")});
-  const res=NextResponse.redirect(base+"/authorize?"+query);
-  res.cookies.set("__Host-mesa-flow",state+"."+verifier,{...cookie,maxAge:600});
+  const state=random(),verifier=random(),nonce=random();
+  const query=new URLSearchParams({response_type:"code",client_id:ENTRA_CLIENT_ID,redirect_uri:callback,scope:"openid profile",state,nonce,code_challenge_method:"S256",code_challenge:createHash("sha256").update(verifier).digest("base64url")});
+  const res=NextResponse.redirect(meta.authorization_endpoint+"?"+query);
+  res.cookies.set("__Host-mesa-flow",state+"."+verifier+"."+nonce,{...cookie,maxAge:600});
   return res;
  }
  if(!post && path==="callback"){
-  const [state,verifier]=(req.cookies.get("__Host-mesa-flow")?.value??"").split(".");
+  const [state,verifier,nonce]=(req.cookies.get("__Host-mesa-flow")?.value??"").split(".");
   const code=req.nextUrl.searchParams.get("code");
-  if(!code||!verifier||state!==req.nextUrl.searchParams.get("state"))return error(401);
-  const token=await fetch(base+"/oauth/token",{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",client_id:AUTH0_CLIENT_ID,client_secret:AUTH0_CLIENT_SECRET,redirect_uri:callback,code,code_verifier:verifier}),cache:"no-store"});
+  if(!code||!verifier||!nonce||state!==req.nextUrl.searchParams.get("state"))return error(401);
+  const token=await fetch(meta.token_endpoint,{method:"POST",body:new URLSearchParams({grant_type:"authorization_code",client_id:ENTRA_CLIENT_ID,client_secret:ENTRA_CLIENT_SECRET,redirect_uri:callback,code,code_verifier:verifier}),cache:"no-store"});
   if(!token.ok)return error(401);
-  const {access_token,expires_in}=await token.json();
-  const profile=await fetch(base+"/userinfo",{headers:{Authorization:"Bearer "+access_token},cache:"no-store"});
-  if(!profile.ok)return error(401);
-  const {sub}=await profile.json();
-  if(typeof sub!=="string"||!sub)return error(401);
-  const ttl=Math.min(Number(expires_in)||900,1800);
+  const {id_token}=await token.json();
+  if(typeof id_token!=="string")return error(401);
+  let claims:{sub?:string;iss?:string;aud?:string;exp?:number;nbf?:number;nonce?:string;tid?:string};
+  try {
+   const parts=id_token.split(".");
+   if(parts.length!==3)return error(401);
+   const header=JSON.parse(Buffer.from(parts[0],"base64url").toString());
+   if(header.alg!=="RS256"||typeof header.kid!=="string")return error(401);
+   const jwks=await fetch(meta.jwks_uri,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+   if(!jwks.ok)return error(503);
+   const {keys}=await jwks.json();
+   const jwk=keys.find((key:{kid:string;kty:string})=>key.kid===header.kid&&key.kty==="RSA");
+   if(!jwk||!verify("RSA-SHA256",Buffer.from(parts[0]+"."+parts[1]),createPublicKey({key:jwk,format:"jwk"}),Buffer.from(parts[2],"base64url")))return error(401);
+   claims=JSON.parse(Buffer.from(parts[1],"base64url").toString());
+  }catch{return error(401);}
+  const now=Math.floor(Date.now()/1000);
+  if(typeof claims.sub!=="string"||!claims.sub||claims.iss!==meta.issuer||claims.aud!==ENTRA_CLIENT_ID||(claims as {tfp?:string}).tfp?.toLowerCase()!==B2C_POLICY.toLowerCase()||claims.nonce!==nonce||typeof claims.exp!=="number"||claims.exp<=now||(claims.nbf!==undefined&&claims.nbf>now+60))return error(401);
+  const sub=claims.sub;
+  const ttl=Math.min(claims.exp-now,1800);
   const data=Buffer.from(JSON.stringify({sub,exp:Date.now()+ttl*1000})).toString("base64url");
   const res=NextResponse.redirect(APP_URL+"/");
   res.cookies.set("__Host-mesa",data+"."+firma(data),{...cookie,maxAge:ttl});
@@ -41,7 +65,7 @@ async function atender(req:NextRequest,ctx:Contexto){
   return res;
  }
  if(post && path==="salir"){
-  const res=NextResponse.json({url:base+"/v2/logout?"+new URLSearchParams({client_id:AUTH0_CLIENT_ID,returnTo:APP_URL+"/"})});
+  const res=NextResponse.json({url:meta.end_session_endpoint+"?"+new URLSearchParams({post_logout_redirect_uri:APP_URL+"/"})});
   res.cookies.set("__Host-mesa","",{...cookie,maxAge:0});return res;
  }
  const [data,sig]=(req.cookies.get("__Host-mesa")?.value??"").split(".");

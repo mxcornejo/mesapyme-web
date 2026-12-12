@@ -10,7 +10,7 @@ En el detalle, el administrador clasifica y asigna (impacto × urgencia). El té
 
 Para administración, incluye un resumen con indicadores (activos, vencidos y tiempo medio de resolución), la gestión de categorías, políticas de plazo versionadas por prioridad y alertas de plazos vencidos con registro de seguimiento.
 
-El acceso es simulado: se elige el rol (Solicitante, Técnico o Administrador) y no hay conexión con Auth0. Cada rol usa una identidad ficticia (el solicitante es «Ana Pérez»). Los permisos por rol solo controlan la interfaz, los comentarios usan la identidad simulada y no hay persistencia compartida. El prototipo no está integrado con las API ni con Oracle.
+El acceso es simulado: se elige el rol (Solicitante, Técnico o Administrador) y no hay conexión con Microsoft Entra ID. Cada rol usa una identidad ficticia (el solicitante es «Ana Pérez»). Los permisos por rol solo controlan la interfaz, los comentarios usan la identidad simulada y no hay persistencia compartida. El prototipo no está integrado con las API ni con Oracle.
 
 Las solicitudes guardadas por la versión anterior se conservan. Como no registraban solicitante, se pueden consultar desde el rol Administrador; no se asignan automáticamente a una persona. Los ejemplos solo se cargan cuando no existen solicitudes guardadas.
 
