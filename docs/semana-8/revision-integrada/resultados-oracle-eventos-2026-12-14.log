@@ -1,0 +1,4 @@
+2026-12-14T16:27:59.821696691Z CP-35: ciclo real invocado en Oracle a demanda; 0 escalamientos y 0 alertas antes del vencimiento
+2026-12-14T16:28:02.295933843Z CP-37: se reentregó el mismo ID; no aumentaron eventos, proyecciones, escalamientos ni alertas
+2026-12-14T16:28:04.081573886Z CP-42: ID diferente persistido en la transacción; versión 3 y mismo escalamiento único
+2026-12-14T16:28:04.712836889Z ROLLBACK verificado: 0 eventos, proyecciones, escalamientos y alertas de la prueba

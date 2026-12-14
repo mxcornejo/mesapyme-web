@@ -1,0 +1,7 @@
+CP-38 H2 evento_recibido = 1
+CP-38 H2 ticket_proyeccion = 1
+CP-38 H2 escalamiento = 1
+CP-38 H2 alerta = 1
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.065 s -- in cl.mesapyme.solicitudes.RecuperacionTest
+[INFO] BUILD SUCCESS
+[INFO] Finished at: 2026-12-14T14:44:55-03:00

@@ -1,0 +1,9 @@
+EVIDENCIA CP-11 2026-12-14T15:34:43.998161Z dos solicitantes ficticios: cada lista mostró solo su caso; administración vio ambos
+EVIDENCIA CP-12 2026-12-14T15:34:44.022585Z segundo solicitante no puede editar el caso ajeno; HTTP 403; datos, historial, comentarios, resoluciones y eventos sin cambios
+EVIDENCIA CP-24 2026-12-14T15:34:44.029846Z segundo solicitante no puede comentar el caso ajeno; HTTP 403; datos, historial, comentarios, resoluciones y eventos sin cambios
+EVIDENCIA CP-17 2026-12-14T15:34:44.039777Z solicitante propietario no puede asignar; HTTP 403; datos, historial, comentarios, resoluciones y eventos sin cambios
+EVIDENCIA CP-10 2026-12-14T15:34:44.085728Z no se permite edición tardía al titular; HTTP 400; datos, historial, comentarios, resoluciones y eventos sin cambios
+EVIDENCIA CP-22 2026-12-14T15:34:44.094014Z solicitante propietario no puede resolver; HTTP 403; datos, historial, comentarios, resoluciones y eventos sin cambios
+EVIDENCIA CP-16 2026-12-14T15:34:44.130443Z segundo técnico recibe el caso, primero deja de verlo; estado En atención y motivo registrados
+EVIDENCIA CP-02 2026-12-14T15:34:44.699Z rechazo del proveedor simulado con estado válido; portal 401 sin crear sesión; no prueba credenciales en Microsoft
+EVIDENCIA CP-34 2026-12-14T15:34:44.759Z ruta web con identidades ficticias: técnico 403 y política intacta; administrador 200 y una versión nueva en Configuración local

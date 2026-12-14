@@ -10,3 +10,6 @@ Los cuatro contenedores sumaban 698,13 MiB. Docker informó un límite de 3,746 
 Esta lectura corresponde al arranque. No permite estimar la carga sostenida ni atribuir un ahorro de recursos a la optimización. La prueba de filtros CP-43 se realizó en otro momento.
 Verificación funcional
 Tras recargar el portal e ingresar con Microsoft, Administración mostró 16 solicitudes abiertas. El caso 23 seguía en atención, con prioridad crítica y técnico asignado. El error 401 no apareció en este recorrido.
+
+## Rendimiento autenticado posterior al despliegue
+En EC2 se comprobó el listado de administración en 20 de 20 recargas secuenciales, con 20 solicitudes por intento. Media 1.686,55 ms; p95 1.855 ms; máximo 1.955 ms, desde ordenar recarga hasta caso visible. En tres muestras coincidentes, Solicitudes tuvo un máximo observado de 5,86 % de CPU y 208,9 MiB de RAM. Carga ligera de un usuario; no es una prueba de concurrencia ni corresponde a la métrica de filtros CP-43. Ver [bitácora y series](rendimiento-autenticado-2026-12-14.md).
