@@ -10,4 +10,4 @@ https://github.com/mxcornejo/mesapyme-infra/tree/develop
 https://github.com/mxcornejo/mesapyme-ms-configuracion/tree/develop
 https://github.com/mxcornejo/mesapyme-ms-solicitudes/tree/develop
 https://github.com/mxcornejo/mesapyme-ms-seguimiento/tree/develop
-La revisión local actualiza la propuesta inicial, la propuesta técnica, el plan de comunicaciones, el plan de calidad, la gestión de riesgos, las pruebas y el plan de trabajo. Los anexos de semana 8 complementan la línea base. Queda pendiente verificar su publicación y el acceso docente.
+La revisión local actualiza la propuesta inicial, la propuesta técnica, el plan de comunicaciones, el plan de calidad, la gestión de riesgos, las pruebas y el plan de trabajo. Los anexos de semana 8 complementan la línea base. Se verificó la rama develop de los cinco repositorios en GitHub. Falta comprobar el acceso desde una cuenta docente.
