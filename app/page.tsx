@@ -147,7 +147,10 @@ export default function Portal() {
     if(remoto){
       const categoria=config?.categorias.find(c=>c.nombre===datos.get("categoria"))?.id;
       const {id}=await api("solicitudes",{titulo:datos.get("titulo"),descripcion:datos.get("descripcion"),categoria});
-      await refrescar();ir("#/solicitud/"+id);ok("Solicitud registrada.");return;
+      setListo(false);
+      ir("#/solicitud/"+id);
+      ok("Solicitud #"+id+" registrada.");
+      return;
     }
     const anteriores = leer();
     const activas = (config?.categorias ?? []).filter(c => c.activa).map(c => c.nombre);
@@ -212,7 +215,7 @@ export default function Portal() {
       case "resumen": return <Resumen casos={casos} config={config} tituloRef={tituloRef} />;
       case "categorias": return <Configuraciones config={config} tituloRef={tituloRef} onGuardar={guardarConfiguracion} fallo={fallo} />;
       case "alertas": return <Alertas casos={casos} config={config} tituloRef={tituloRef} autor={sesion.rol} actualizar={actualizar} ok={ok} fallo={fallo} />;
-      case "nueva": return <NuevaSolicitud tituloRef={tituloRef} categorias={config.categorias.filter(c => c.activa)} politicas={config.politicas} admin={admin} onRegistrar={datos => { registrar(datos).catch(e=>fallo(e,"No se pudo registrar la solicitud.")); }} />;
+      case "nueva": return <NuevaSolicitud tituloRef={tituloRef} categorias={config.categorias.filter(c => c.activa)} politicas={config.politicas} admin={admin} onRegistrar={datos => { return registrar(datos).catch(e=>fallo(e,"No se pudo registrar la solicitud.")); }} />;
       case "detalle": return <Detalle disponibles={remoto ? personal.map(t=>t.nombre) : TECNICOS} tecnico={tecnico} key={vista.id} caso={visible(casos.find(c => c.id === vista.id))} id={vista.id} tituloRef={tituloRef} politicas={config.politicas} admin={admin} nombre={nombre} actualizar={actualizar} ok={ok} fallo={fallo} />;
       default: return admin || tecnico
         ? <Listado tecnico={tecnico} casos={tecnico ? casos.filter(visible) : casos} tituloRef={tituloRef} onEjemplos={cargarEjemplos} />

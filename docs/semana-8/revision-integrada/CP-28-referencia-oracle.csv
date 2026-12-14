@@ -1,0 +1,6 @@
+id,estado,prioridad,tecnico
+1,CERRADA,MEDIA,Manuel Cornejo Duoc
+2,CERRADA,MEDIA,Manuel Cornejo Tecnico
+21,CERRADA,CRITICA,Manuel Cornejo Tecnico
+22,CANCELADA,MEDIA,
+23,ASIGNADA,CRITICA,Manuel Cornejo Tecnico

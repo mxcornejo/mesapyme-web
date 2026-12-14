@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ChevronRight, Info, Send, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,14 +12,27 @@ const Obligatorio = () => <span aria-hidden="true"> *</span>;
 
 /** Registro de una solicitud. La prioridad parte en Media; administración la evalúa después. */
 export function NuevaSolicitud({ tituloRef, categorias, politicas, admin, onRegistrar }: {
-  tituloRef: TituloRef; categorias: Categoria[]; politicas: Politica[]; admin: boolean; onRegistrar: (datos: FormData) => void;
+  tituloRef: TituloRef; categorias: Categoria[]; politicas: Politica[]; admin: boolean; onRegistrar: (datos: FormData) => Promise<void>;
 }) {
   const [largo, setLargo] = useState(0);
   const [categoria, setCategoria] = useState(categorias[0]?.nombre ?? "");
   const volver = admin ? "#/" : "#/mis-solicitudes";
   const inicial = politicaVigente(politicas, "Media", new Date().toISOString());
   const vence = inicial && fechaHora(new Date(Date.now() + inicial.horas * 3600_000).toISOString());
-  const enviar = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onRegistrar(new FormData(event.currentTarget)); };
+  const enCurso = useRef(false);
+  const [enviando, setEnviando] = useState(false);
+  async function enviar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (enCurso.current) return;
+    enCurso.current = true;
+    setEnviando(true);
+    try {
+      await onRegistrar(new FormData(event.currentTarget));
+    } finally {
+      enCurso.current = false;
+      setEnviando(false);
+    }
+  }
 
   const encabezado = <Encabezado tituloRef={tituloRef} titulo="Nueva solicitud"
     migas={<><a href="#/">Inicio</a><ChevronRight aria-hidden="true" /><a href={volver}>{admin ? "Solicitudes" : "Mis solicitudes"}</a><ChevronRight aria-hidden="true" /><span aria-current="page">Nueva</span></>}
@@ -64,7 +77,10 @@ export function NuevaSolicitud({ tituloRef, categorias, politicas, admin, onRegi
       </Campo>
 
       <div className="form-actions form-actions-start">
-        <Button type="submit"><Send /> Registrar solicitud</Button>
+        <Button type="submit" disabled={enviando} aria-busy={enviando}>
+          <Send /> {enviando ? "Registrando…" : "Registrar solicitud"}
+        </Button>
+        <span className="sr-only" role="status">{enviando ? "Registro en curso" : ""}</span>
         <Button asChild variant="outline"><a href={volver}>Cancelar</a></Button>
       </div>
       <p className="card-foot-note note-icon"><Info aria-hidden="true" />

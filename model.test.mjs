@@ -86,6 +86,16 @@ test('Tiempo medio usa la última resolución y la alerta reconocida no cambia e
   assert.throws(() => reconocerAlerta(caso, ' ', 'Admin'));
 });
 
+test('El promedio de dos resoluciones de 2 y 4 horas es 3 horas', () => {
+  const inicio = '2026-12-01T00:00:00.000Z';
+  const resolver = (id, hora) => {
+    let caso = crearSolicitud('Prueba', 'Detalle', 'Accesos', id, inicio);
+    caso = avanzar(avanzar(caso, 'Asignar', 'Diego', '', inicio), 'Atender', '', '', inicio);
+    return avanzar(caso, 'Resolver', 'Diagnóstico', 'Solución', `2026-12-01T0${hora}:00:00.000Z`);
+  };
+  assert.equal(tiempoMedioHoras([resolver(1, 2), resolver(2, 4)]), 3);
+});
+
 import { deSolicitante, esperaRespuesta } from './lib/model.ts';
 test('El solicitante ve solo sus casos y sabe cuándo soporte espera su respuesta', () => {
   const propio = { ...crearSolicitud('Correo', 'Detalle', 'Accesos', 1, '2026-12-01T00:00:00Z'), solicitante: 'Ana' };
