@@ -18,7 +18,7 @@ Las 22 pruebas Java y las 17 pruebas del modelo web y seis de autenticación y a
 
 El código del callback devuelve el mismo 401 ante varias condiciones: datos de flujo ausentes o distintos, rechazo del intercambio del código, o validación fallida del token. El código usa una sola cookie de flujo por navegador; iniciar un segundo acceso antes de terminar el primero puede reemplazarla. Esto es una hipótesis verificable, no una causa demostrada del error observado en Chrome normal. Para distinguir las causas hace falta reproducir el flujo y observar en qué etapa falla, sin registrar códigos, cookies ni tokens.
 
-La consola EC2 mostró el 14 de diciembre la instancia activa y gráficos de CPU y red de CloudWatch. Los valores visibles en los ejes del gráfico no son mediciones individuales; no se han usado como resultados de rendimiento. CP-43 registró un p95 de 381 ms al cambiar filtros. Queda pendiente la medición de memoria.
+La consola EC2 mostró el 14 de diciembre la instancia activa y gráficos de CPU y red de CloudWatch. Los valores visibles en los ejes del gráfico no son mediciones individuales; no se han usado como resultados de rendimiento. CP-43 registró un p95 de 381 ms al cambiar filtros. La muestra de arranque posterior figura en la sección de despliegue del informe.
 
 ### Repetición del acceso el 14 de diciembre
 
