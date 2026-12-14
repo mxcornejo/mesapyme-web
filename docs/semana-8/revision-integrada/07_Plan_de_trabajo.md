@@ -5,6 +5,6 @@
 3. Repetir CP-43 tras desplegar la optimización y registrar consumo de CPU y memoria de la versión integrada. Comparar resultados si se aplica alguna optimización.
 4. Corregir los defectos reproducidos y ejecutar regresión; mantener explícitos los que no se solucionen.
 5. Contrastar los siete documentos y el informe con las últimas pruebas y la evidencia; verificar los cinco repositorios y su publicación.
-6. Grabar la demostración, revisar los enlaces y preparar el paquete final con los archivos solicitados.
+6. Verificar el acceso docente a los repositorios y al portal. La demostración funcional acompaña al ZIP como archivo independiente.
 
 Estado: revisión del 14 de diciembre de 2026. Resultados pendientes según la matriz de ejecución.
