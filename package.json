@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test model.test.mjs"
+    "test": "node --experimental-strip-types --test model.test.mjs callback.test.cjs"
   },
   "dependencies": {
     "next": "15.5.19",

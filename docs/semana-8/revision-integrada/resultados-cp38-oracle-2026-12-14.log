@@ -1,0 +1,5 @@
+CP38-SOL 503 controlado; evento FALLIDO y sin reenvío antes del plazo
+CP38-SEG 200; un evento y una proyección confirmados dentro de la transacción Oracle
+CP38-SEG Rollback verificado
+CP38-SOL 200 al reintentar tras 30 s; mismo cuerpo, un solo reenvío, evento PUBLICADO
+CP38-SOL Rollback verificado

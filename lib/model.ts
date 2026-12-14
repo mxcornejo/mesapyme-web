@@ -11,6 +11,7 @@ export type Seguimiento = { fecha: string; autor: string; texto: string };
 
 export type Caso = ReturnType<typeof crearSolicitud> & {
   responsable?: string;
+  version?: number; vence?: string; alerta?: boolean;
   comentarios?: Comentario[];
   historial?: { fecha: string; accion: string; detalle: string }[];
   seguimiento?: Seguimiento[];
@@ -66,7 +67,7 @@ export function clasificar(caso: Caso, impacto: number, urgencia: number, motivo
 
 /* ---------- Configuración: categorías y políticas de plazo ---------- */
 
-export type Categoria = { nombre: string; descripcion: string; activa: boolean };
+export type Categoria = { id?: number; nombre: string; descripcion: string; activa: boolean };
 export type Politica = { prioridad: string; horas: number; version: number; desde: string };
 
 export const PRIORIDADES = ['Baja', 'Media', 'Alta', 'Crítica'];
@@ -115,8 +116,14 @@ export function versionActual(politicas: Politica[], prioridad: string) {
 
 /** Política vigente para una prioridad en una fecha dada (la primera versión si ninguna es anterior). */
 export function politicaVigente(politicas: Politica[], prioridad: string, fecha: string): Politica | undefined {
-  const propias = politicas.filter(p => p.prioridad === prioridad).sort((a, b) => a.version - b.version);
-  return propias.filter(p => p.desde <= fecha).at(-1) ?? propias[0];
+  let inicial: Politica | undefined;
+  let vigente: Politica | undefined;
+  for (const p of politicas) {
+    if (p.prioridad !== prioridad) continue;
+    if (!inicial || p.version < inicial.version) inicial = p;
+    if (p.desde <= fecha && (!vigente || p.version > vigente.version)) vigente = p;
+  }
+  return vigente ?? inicial;
 }
 
 /**
@@ -125,6 +132,7 @@ export function politicaVigente(politicas: Politica[], prioridad: string, fecha:
  * y reabrir conserva el vencimiento original.
  */
 export function vencimiento(caso: Caso, politicas: Politica[]): string | undefined {
+  if (caso.vence) return caso.vence;
   const referencia = (caso.historial ?? []).filter(h => h.accion === 'Clasificar').at(-1)?.fecha ?? caso.fecha;
   const politica = politicaVigente(politicas, caso.prioridad, referencia);
   return politica && new Date(new Date(caso.fecha).getTime() + politica.horas * 3600_000).toISOString();
@@ -209,4 +217,19 @@ export function ultimaSolucion(caso: Caso): { diagnostico: string; solucion: str
   const registro = (caso.historial ?? []).filter(h => h.accion === 'Resolver').at(-1);
   const partes = registro?.detalle.match(/^Diagnóstico: ([\s\S]*) · Solución: ([\s\S]*)$/);
   return registro && partes ? { diagnostico: partes[1], solucion: partes[2], fecha: registro.fecha } : undefined;
+}
+
+export function modificarPropia(caso: Caso, autor: string, accion: 'Editar' | 'Cancelar', valor: string, fecha = new Date().toISOString()): Caso {
+  if (!autor || caso.solicitante !== autor) throw new Error('Solo puede modificarla quien la registró.');
+  if (!['Nueva', 'Asignada'].includes(caso.estado)) throw new Error('Solo puedes cambiar el caso antes de la atención.');
+  const texto = valor.trim();
+  if (!texto || texto.length > 2000) throw new Error('Ingresa entre 1 y 2000 caracteres.');
+  const cambio = accion === 'Editar' ? { descripcion: texto } : { estado: 'Cancelada' };
+  return { ...caso, ...cambio, historial: [...(caso.historial ?? []), { fecha, accion, detalle: autor + ' · ' + texto }] };
+}
+export function alertaReconocida(caso: Caso) {
+  const ultimo = caso.seguimiento?.at(-1);
+  if (!ultimo) return false;
+  const reapertura = caso.historial?.filter(h => h.accion === 'Reabrir').at(-1);
+  return !reapertura || Date.parse(ultimo.fecha) >= Date.parse(reapertura.fecha);
 }

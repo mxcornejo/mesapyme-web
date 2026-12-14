@@ -1,0 +1,5 @@
+CP33-CFG 2026-12-14T16:30:43.058785321Z Versiones 4 h y 6 h emitidas por Configuración; rollback verificado
+CP-33 2026-12-14T16:31:39.412796659Z versión 2 conserva 4 h; versión 3 se aplica al segundo caso, 6 h
+ROLLBACK MP_SOL verificado: 0 casos y 0 eventos de la prueba
+CP-30 2026-12-14T16:32:06.777Z Filas originales Oracle -> adaptador web -> indicador: 2 h, 4 h; media 3 h; etiqueta 3 h
+CP-34 2026-12-14T16:32:30.155Z ruta compilada del despliegue en proceso aislado; rol técnico real desde Solicitudes, 403; ninguna escritura salió de la ruta y Configuración conserva las políticas. Sesión de prueba local y descubrimiento OIDC simulado.

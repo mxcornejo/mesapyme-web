@@ -1,0 +1,6 @@
+EVIDENCIA CP-38 2026-12-14T15:31:11.749924Z HTTP 503 -> 200; backoff real de 30 s, mismo cuerpo e ID, 1 intento fallido y 1 entrega persistida
+EVIDENCIA CP-35 2026-12-14T15:31:11.750929Z ciclo ejecutado sobre caso en atención; plazo futuro; 0 escalamientos, 0 alertas
+EVIDENCIA CONTROL 2026-12-14T15:31:11.764539Z caso ya vencido y escalado; versión 2, un escalamiento, una alerta
+EVIDENCIA CP-37 2026-12-14T15:31:11.770055Z mismo cuerpo reenviado por HTTP 200; 0 filas ni alertas duplicadas
+EVIDENCIA CP-42 2026-12-14T15:31:11.780537Z identificador nuevo luego de escalar; v3 persistida, mismo escalamiento y misma cantidad de alertas (1)
+EVIDENCIA CP-33 2026-12-14T15:31:33.178216Z Configuración y Solicitudes por HTTP real en localhost; caso 1 v2 / 4 h (sin cambio); caso 2 v3 / 6 h; verificado en H2

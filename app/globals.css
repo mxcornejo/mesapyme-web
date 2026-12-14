@@ -42,7 +42,7 @@
   --surface-product-panel: var(--color-midnight-indigo);
 
   /* Tipografía */
-  --font-sans: var(--font-manrope), "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --text-caption: 12px;   --leading-caption: 1.6;   --tracking-caption: 0.04em;
   --text-body-sm: 14px;   --leading-body-sm: 1.57;  --tracking-body-sm: -0.002em;
   --text-body-md: 15px;   --leading-body-md: 1.53;  --tracking-body-md: -0.002em;

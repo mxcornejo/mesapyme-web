@@ -9,10 +9,11 @@ export const CLAVE = "mesapyme.solicitudes.v1";
 const CLAVE_CONFIG = "mesapyme.configuracion.v1";
 const CLAVE_SESION = "mesapyme.sesion.v1";
 
-export type Rol = "Solicitante" | "Administrador";
-export type Sesion = { rol: Rol };
+export const TECNICOS = ["Diego Soto", "Camila Rojas", "Javiera Muñoz"];
+export type Rol = "Técnico" | "Solicitante" | "Administrador";
+export type Sesion = { rol: Rol; nombre?: string; tecnico?: string };
 /** Identidad ficticia de cada rol en la demostración (no hay proveedor de identidad real). */
-export const NOMBRES: Record<Rol, string> = { Solicitante: "Ana Pérez", Administrador: "Administración" };
+export const NOMBRES: Record<Rol, string> = { Técnico: TECNICOS[0], Solicitante: "Ana Pérez", Administrador: "Administración" };
 export type Configuracion = { categorias: Categoria[]; politicas: Politica[] };
 
 export const leer = (): Caso[] => JSON.parse(localStorage.getItem(CLAVE) ?? "[]");
@@ -31,7 +32,7 @@ export const guardarConfig = (config: Configuracion) => localStorage.setItem(CLA
 export function leerSesion(): Sesion | null {
   try {
     const sesion = JSON.parse(localStorage.getItem(CLAVE_SESION) ?? "null") as Sesion | null;
-    return sesion && (sesion.rol === "Solicitante" || sesion.rol === "Administrador") ? sesion : null;
+    return sesion && (sesion.rol === "Solicitante" || sesion.rol === "Administrador" || (sesion.rol === "Técnico" && TECNICOS.includes(sesion.tecnico ?? ""))) ? sesion : null;
   } catch { return null; }
 }
 export const guardarSesion = (sesion: Sesion | null) =>

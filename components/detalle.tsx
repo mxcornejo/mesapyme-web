@@ -15,26 +15,27 @@ import {
 import { Campo, Encabezado, Estado, Persona, Prioridad, fecha, fechaHora, iniciales, type TituloRef } from "@/components/piezas";
 
 const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"];
-const TECNICOS = ["Diego Soto", "Camila Rojas", "Javiera Muñoz"];
+
+import { modificarPropia } from "@/lib/model";
 const ACCIONES: Record<string, string> = {
-  Asignar: "Responsable asignado", Atender: "Atención iniciada", Resolver: "Solución registrada", Reabrir: "Solicitud reabierta",
+  Editar: "Descripción modificada", Cancelar: "Solicitud cancelada", Asignar: "Responsable asignado", Atender: "Atención iniciada", Resolver: "Solución registrada", Reabrir: "Solicitud reabierta",
   Confirmar: "Cierre confirmado", Clasificar: "Clasificación y asignación", Actividad: "Actividad registrada",
 };
 const Obligatorio = () => <span aria-hidden="true"> *</span>;
 
-type Panel = null | "clasificar" | "antecedentes" | "actividad" | "resolver";
+type Panel = "Editar" | "Cancelar" | null | "clasificar" | "antecedentes" | "actividad" | "resolver";
 type Props = {
-  caso?: Caso; id: number; tituloRef: TituloRef; politicas: Politica[]; admin: boolean; nombre: string;
-  actualizar: (id: number, cambio: (caso: Caso) => Caso) => Caso; ok: (texto: string) => void; fallo: (error: unknown, porDefecto: string) => void;
+  caso?: Caso; id: number; tituloRef: TituloRef; politicas: Politica[]; tecnico: boolean; admin: boolean; nombre: string;
+  actualizar: (id: number, cambio: (caso: Caso) => Caso, comando: Record<string,unknown>) => Promise<Caso>; disponibles: string[]; ok: (texto: string) => void; fallo: (error: unknown, porDefecto: string) => void;
 };
 
-export function Detalle({ caso, id, tituloRef, politicas, admin, nombre, actualizar, ok, fallo }: Props) {
+export function Detalle({ caso, id, tituloRef, politicas, tecnico, admin, nombre, disponibles, actualizar, ok, fallo }: Props) {
   const [panel, setPanel] = useState<Panel>(null);
   const panelRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (panel) panelRef.current?.focus(); }, [panel]);
 
   const lista = admin ? "#/" : "#/mis-solicitudes";
-  const migas = <><a href={lista}>{admin ? "Solicitudes" : "Mis solicitudes"}</a><ChevronRight aria-hidden="true" /><span aria-current="page">#{id}</span></>;
+  const migas = <><a href={lista}>{admin ? "Solicitudes" : tecnico ? "Mis asignaciones" : "Mis solicitudes"}</a><ChevronRight aria-hidden="true" /><span aria-current="page">#{id}</span></>;
 
   if (!caso) return <>
     <Encabezado tituloRef={tituloRef} titulo="Detalle de solicitud" migas={migas} />
@@ -54,8 +55,8 @@ export function Detalle({ caso, id, tituloRef, politicas, admin, nombre, actuali
   const politica = politicaVigente(politicas, c.prioridad, (c.historial ?? []).filter(h => h.accion === "Clasificar").at(-1)?.fecha ?? c.fecha);
 
   /** Aplica un cambio, avisa y cierra el panel; los errores se muestran en el aviso. */
-  function aplicar(cambio: (caso: Caso) => Caso, mensaje: (nuevo: Caso) => string, porDefecto: string, form?: HTMLFormElement) {
-    try { const nuevo = actualizar(id, cambio); ok(mensaje(nuevo)); form?.reset(); setPanel(null); }
+  async function aplicar(comando: Record<string,unknown>, cambio: (caso: Caso) => Caso, mensaje: (nuevo: Caso) => string, porDefecto: string, form?: HTMLFormElement) {
+    try { const nuevo = await actualizar(id, cambio, comando); ok(mensaje(nuevo)); form?.reset(); setPanel(null); }
     catch (error) { fallo(error, porDefecto); }
   }
   const datosDe = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); return new FormData(event.currentTarget); };
@@ -63,7 +64,7 @@ export function Detalle({ caso, id, tituloRef, politicas, admin, nombre, actuali
 
   function comentar(event: FormEvent<HTMLFormElement>) {
     const datos = datosDe(event);
-    aplicar(x => ({ ...x, comentarios: agregarComentario(x.comentarios ?? [], nombre, texto(datos, "comentario")) }), () => "Comentario enviado.", "No se pudo enviar el comentario.", event.currentTarget);
+    aplicar({accion:"Comentario",texto:texto(datos,"comentario")}, x => ({ ...x, comentarios: agregarComentario(x.comentarios ?? [], nombre, texto(datos, "comentario")) }), () => "Comentario enviado.", "No se pudo enviar el comentario.", event.currentTarget);
   }
 
   return <>
@@ -71,34 +72,38 @@ export function Detalle({ caso, id, tituloRef, politicas, admin, nombre, actuali
 
     <div className="detail">
       <div className="detail-main">
-        {panel === "clasificar" && <ClasificarAsignar caso={c} politicas={politicas} tituloRef={panelRef} onCerrar={() => setPanel(null)}
-          onGuardar={(impacto, urgencia, tecnico, motivo, form) => aplicar(x => clasificarYAsignar(x, impacto, urgencia, tecnico, motivo, nombre),
+        {esSolicitante && (panel === "Editar" || panel === "Cancelar") && <PanelForm key={panel} titulo={panel === "Editar" ? "Editar descripción" : "Cancelar solicitud"} icono={<MessageCircleQuestion />} tituloRef={panelRef} onCerrar={() => setPanel(null)} boton={panel === "Editar" ? "Guardar descripción" : "Confirmar cancelación"} nota="El cambio quedará en el historial."
+          onEnviar={e => { const d = datosDe(e); aplicar({accion:panel,texto:texto(d,"valor")}, x => modificarPropia(x, nombre, panel, texto(d, "valor")), () => "Solicitud actualizada.", "No se pudo completar el cambio."); }}>
+          <Campo etiqueta={panel === "Editar" ? "Descripción" : "Motivo de cancelación"}><Textarea required name="valor" maxLength={2000} defaultValue={panel === "Editar" ? c.descripcion : ""} /></Campo>
+        </PanelForm>}
+        {panel === "clasificar" && <ClasificarAsignar disponibles={disponibles} caso={c} politicas={politicas} tituloRef={panelRef} onCerrar={() => setPanel(null)}
+          onGuardar={(impacto, urgencia, tecnico, motivo, form) => aplicar({accion:"Clasificar",impacto,urgencia,tecnico,texto:motivo}, x => clasificarYAsignar(x, impacto, urgencia, tecnico, motivo, nombre),
             n => `Solicitud #${id}: prioridad ${n.prioridad.toLowerCase()}, asignada a ${n.responsable}.`, "No se pudo guardar la clasificación.", form)} />}
 
         {panel === "antecedentes" && <PanelForm titulo="Solicitar antecedentes" icono={<MessageCircleQuestion />} tituloRef={panelRef} onCerrar={() => setPanel(null)} boton={<><Send /> Enviar solicitud</>}
           nota="Se publica en la conversación y el caso queda esperando la respuesta del solicitante."
-          onEnviar={e => { const d = datosDe(e); aplicar(x => ({ ...x, comentarios: agregarComentario(x.comentarios ?? [], nombre, texto(d, "texto")) }), () => "Se pidieron antecedentes al solicitante.", "No se pudo enviar.", e.currentTarget); }}>
+          onEnviar={e => { const d = datosDe(e); aplicar({accion:"Antecedentes",texto:texto(d,"texto")}, x => ({ ...x, comentarios: agregarComentario(x.comentarios ?? [], nombre, texto(d, "texto")) }), () => "Se pidieron antecedentes al solicitante.", "No se pudo enviar.", e.currentTarget); }}>
           <Campo etiqueta={<>¿Qué necesitas saber?<Obligatorio /></>}><Textarea required name="texto" maxLength={2000} rows={4} placeholder="Ej.: ¿Qué mensaje de error aparece y desde qué equipo ingresas?" /></Campo>
         </PanelForm>}
 
         {panel === "actividad" && <PanelForm titulo="Registrar actividad" icono={<Activity />} tituloRef={panelRef} onCerrar={() => setPanel(null)} boton={<><Activity /> Registrar actividad</>}
           nota="La actividad queda en el historial del caso; no cambia su estado."
-          onEnviar={e => { const d = datosDe(e); aplicar(x => registrarActividad(x, texto(d, "texto"), nombre), () => "Actividad registrada.", "No se pudo registrar la actividad.", e.currentTarget); }}>
+          onEnviar={e => { const d = datosDe(e); aplicar({accion:"Actividad",texto:texto(d,"texto")}, x => registrarActividad(x, texto(d, "texto"), nombre), () => "Actividad registrada.", "No se pudo registrar la actividad.", e.currentTarget); }}>
           <Campo etiqueta={<>Qué se hizo<Obligatorio /></>}><Textarea required name="texto" maxLength={1000} rows={4} placeholder="Ej.: Revisé los registros del equipo y la temperatura del procesador." /></Campo>
         </PanelForm>}
 
         {panel === "resolver" && <PanelForm titulo="Resolver solicitud" icono={<Wrench />} tituloRef={panelRef} onCerrar={() => setPanel(null)} boton={<><Wrench /> Registrar solución</>}
           nota="El solicitante revisará la solución y podrá confirmarla o reabrir el caso."
-          onEnviar={e => { const d = datosDe(e); aplicar(x => avanzar(x, "Resolver", texto(d, "diagnostico"), texto(d, "solucion")), () => `Solicitud #${id} resuelta. Queda a la espera de confirmación.`, "No se pudo registrar la solución.", e.currentTarget); }}>
+          onEnviar={e => { const d = datosDe(e); aplicar({accion:"Resolver",diagnostico:texto(d,"diagnostico"),solucion:texto(d,"solucion")}, x => avanzar(x, "Resolver", texto(d, "diagnostico"), texto(d, "solucion")), () => `Solicitud #${id} resuelta. Queda a la espera de confirmación.`, "No se pudo registrar la solución.", e.currentTarget); }}>
           <Campo etiqueta={<>Diagnóstico<Obligatorio /></>}><Textarea required name="diagnostico" maxLength={1000} rows={3} placeholder="¿Cuál fue la causa?" /></Campo>
           <Campo etiqueta={<>Solución<Obligatorio /></>}><Textarea required name="solucion" maxLength={1000} rows={3} placeholder="¿Qué se hizo para resolverlo?" /></Campo>
         </PanelForm>}
 
         {c.estado === "Resuelta" && esSolicitante && <ConfirmarSolucion caso={c}
-          onConfirmar={() => aplicar(x => avanzar(x, "Confirmar", ""), () => `Solicitud #${id} cerrada. ¡Gracias por confirmar!`, "No se pudo cerrar.")}
+          onConfirmar={() => aplicar({accion:"Confirmar"}, x => avanzar(x, "Confirmar", ""), () => `Solicitud #${id} cerrada. ¡Gracias por confirmar!`, "No se pudo cerrar.")}
           onReabrir={(motivo, form) => {
             if (!motivo.trim()) { fallo(null, "Explica por qué el problema continúa para reabrir la solicitud."); return; }
-            aplicar(x => avanzar(x, "Reabrir", motivo), () => `Solicitud #${id} reabierta. Soporte retomará la atención.`, "No se pudo reabrir.", form);
+            aplicar({accion:"Reabrir",texto:motivo}, x => avanzar(x, "Reabrir", motivo), () => `Solicitud #${id} reabierta. Soporte retomará la atención.`, "No se pudo reabrir.", form);
           }} />}
 
         <section className="card case-card" aria-labelledby="caso-titulo">
@@ -114,18 +119,18 @@ export function Detalle({ caso, id, tituloRef, politicas, admin, nombre, actuali
           </p>
           <p className="description">{c.descripcion}</p>
 
-          <ol className="stepper" aria-label="Progreso de la solicitud">
+          {c.estado !== "Cancelada" && <ol className="stepper" aria-label="Progreso de la solicitud">
             {ESTADOS.map((e, i) => <li key={e} className={i < indice ? "done" : i === indice ? "current" : ""} aria-current={i === indice ? "step" : undefined}>
               <span className="step-dot">{i < indice ? <CheckCheck /> : i + 1}</span><span className="step-name">{e}</span>
             </li>)}
-          </ol>
+          </ol>}
         </section>
 
         <section className="card" aria-labelledby="conv-titulo">
           <h2 id="conv-titulo" className="card-title">Conversación e historial</h2>
           <Hilo caso={c} admin={admin} />
-          {c.estado === "Cerrada"
-            ? <p className="closed-note thread-closed"><CheckCircle2 /> Caso cerrado. La conversación queda disponible para consulta.</p>
+          {["Cerrada", "Cancelada"].includes(c.estado)
+            ? <p className="closed-note thread-closed"><CheckCircle2 /> Caso finalizado. La conversación queda disponible para consulta.</p>
             : <form className="comment-form" onSubmit={comentar}>
               <Campo etiqueta={<>Comentario<Obligatorio /></>}>
                 <Textarea required name="comentario" maxLength={2000} rows={3}
@@ -146,8 +151,12 @@ export function Detalle({ caso, id, tituloRef, politicas, admin, nombre, actuali
             <div><dt>Técnico</dt><dd><Persona nombre={c.responsable} /></dd></div>
           </dl>
 
-          {admin ? <AccionesAdmin caso={c} esSolicitante={esSolicitante} panel={panel} setPanel={setPanel}
-            onAtender={() => aplicar(x => avanzar(x, "Atender", ""), () => `Atención iniciada en la solicitud #${id}.`, "No se pudo iniciar la atención.")} />
+          {esSolicitante && ["Nueva", "Asignada"].includes(c.estado) && <div className="actions-list">
+            <Button onClick={() => setPanel("Editar")}>Editar descripción</Button>
+            <Button variant="outline" onClick={() => setPanel("Cancelar")}>Cancelar solicitud</Button>
+          </div>}
+          {admin || tecnico ? <AccionesAdmin tecnico={tecnico} caso={c} esSolicitante={esSolicitante} panel={panel} setPanel={setPanel}
+            onAtender={() => aplicar({accion:"Atender"}, x => avanzar(x, "Atender", ""), () => `Atención iniciada en la solicitud #${id}.`, "No se pudo iniciar la atención.")} />
           : <p className="actions-note">{SIGUIENTE[c.estado] ?? ""}</p>}
         </section>
       </aside>
@@ -160,14 +169,16 @@ const SIGUIENTE: Record<string, string> = {
   Asignada: "Un técnico ya tiene tu caso y comenzará la atención pronto.",
   "En atención": "El técnico está trabajando en tu caso. Revisa la conversación por si necesita antecedentes.",
   Resuelta: "Soporte registró una solución. Confírmala o reabre el caso si el problema sigue.",
+  Cancelada: "Solicitud cancelada por quien la registró.",
   Cerrada: "La atención terminó. El historial queda disponible para consulta.",
 };
 
 /* ---------- Acciones de soporte según el estado ---------- */
 
-function AccionesAdmin({ caso, esSolicitante, panel, setPanel, onAtender }: { caso: Caso; esSolicitante: boolean; panel: Panel; setPanel: (p: Panel) => void; onAtender: () => void }) {
+function AccionesAdmin({ tecnico, caso, esSolicitante, panel, setPanel, onAtender }: { tecnico: boolean; caso: Caso; esSolicitante: boolean; panel: Panel; setPanel: (p: Panel) => void; onAtender: () => void }) {
   const abrir = (p: Panel) => () => setPanel(panel === p ? null : p);
   const reclasificar = <Button type="button" variant="outline" className="btn-block" aria-pressed={panel === "clasificar"} onClick={abrir("clasificar")}><UserCog /> Reclasificar o reasignar</Button>;
+  if (!tecnico && ["Asignada", "En atención"].includes(caso.estado)) return reclasificar;
   switch (caso.estado) {
     case "Nueva": return <div className="actions-list">
       <Button type="button" className="btn-block" aria-pressed={panel === "clasificar"} onClick={abrir("clasificar")}><UserCog /> Clasificar y asignar</Button>
@@ -175,13 +186,13 @@ function AccionesAdmin({ caso, esSolicitante, panel, setPanel, onAtender }: { ca
     </div>;
     case "Asignada": return <div className="actions-list">
       <Button type="button" className="btn-block" onClick={onAtender}><Play /> Iniciar atención</Button>
-      {reclasificar}
+
     </div>;
     case "En atención": return <div className="actions-list">
       <Button type="button" variant="outline" className="btn-block" aria-pressed={panel === "antecedentes"} onClick={abrir("antecedentes")}><MessageCircleQuestion /> Solicitar antecedentes</Button>
       <Button type="button" variant="outline" className="btn-block" aria-pressed={panel === "actividad"} onClick={abrir("actividad")}><Activity /> Registrar actividad</Button>
       <Button type="button" className="btn-block" aria-pressed={panel === "resolver"} onClick={abrir("resolver")}><Wrench /> Resolver solicitud</Button>
-      {reclasificar}
+
       <p className="actions-note">La resolución exige diagnóstico y solución antes de que el solicitante la confirme.</p>
     </div>;
     case "Resuelta": return <p className="actions-note">{esSolicitante ? "Revisa la solución propuesta y confírmala o reabre el caso." : `Esperando que ${caso.solicitante ?? "el solicitante"} confirme la solución o reabra el caso.`}</p>;
@@ -208,8 +219,8 @@ function PanelForm({ titulo, icono, tituloRef, nota, boton, onEnviar, onCerrar, 
   </section>;
 }
 
-function ClasificarAsignar({ caso, politicas, tituloRef, onGuardar, onCerrar }: {
-  caso: Caso; politicas: Politica[]; tituloRef: React.RefObject<HTMLHeadingElement | null>;
+function ClasificarAsignar({ disponibles, caso, politicas, tituloRef, onGuardar, onCerrar }: {
+  disponibles: string[]; caso: Caso; politicas: Politica[]; tituloRef: React.RefObject<HTMLHeadingElement | null>;
   onGuardar: (impacto: number, urgencia: number, tecnico: string, motivo: string, form: HTMLFormElement) => void; onCerrar: () => void;
 }) {
   const [impacto, setImpacto] = useState(2);
@@ -217,7 +228,7 @@ function ClasificarAsignar({ caso, politicas, tituloRef, onGuardar, onCerrar }: 
   const prioridad = prioridadPor(impacto, urgencia);
   const politica = politicaVigente(politicas, prioridad, new Date().toISOString());
   const nuevoLimite = politica && new Date(new Date(caso.fecha).getTime() + politica.horas * 3600_000).toISOString();
-  const tecnicos = caso.responsable && !TECNICOS.includes(caso.responsable) ? [caso.responsable, ...TECNICOS] : TECNICOS;
+  const tecnicos = disponibles;
 
   function guardar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

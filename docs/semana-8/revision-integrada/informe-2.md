@@ -1,0 +1,7 @@
+# Funciones desplegadas y evidencia
+El solicitante registró y consultó casos, editó una descripción antes de la atención y canceló el caso 22 con motivo. El administrador clasificó solicitudes, asignó responsable y gestionó categorías. El técnico inició la atención, pidió antecedentes y registró diagnóstico y solución.
+El caso 21 pasó por dos resoluciones. Tras la primera, el solicitante pidió la reapertura con motivo. El técnico volvió a intervenir y el solicitante confirmó el cierre. Las sesiones mostraron el historial después de recargar. En el caso 2 también se verificó el recorrido completo.
+El filtro de casos cerrados con prioridad crítica y el técnico asignado devolvió solo el caso 21, en concordancia con los cinco registros consultados en Oracle. Una búsqueda sin resultados produjo un CSV con encabezados y sin filas.
+Despliegue
+Caddy recibe HTTPS en EC2 y deriva las solicitudes al portal Next.js en el puerto local 8090. El portal utiliza tres contenedores Spring Boot. Configuración gestiona categorías y políticas, Solicitudes registra casos y publica eventos, y Seguimiento mantiene una proyección para detectar vencimientos.
+Los servicios tienen despliegues independientes y se consultan por la red interna de Docker. El acceso de usuario se realiza a través del portal. Los registros muestran conexiones Oracle en Solicitudes y Seguimiento. La consulta previa al vencimiento del caso 23 mostró cero alertas y cero escalamientos.

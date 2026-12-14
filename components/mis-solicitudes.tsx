@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { deSolicitante, esperaRespuesta, type Caso } from "@/lib/model";
 import { Encabezado, Estado, Prioridad, fechaCorta, ir, type TituloRef } from "@/components/piezas";
 
-const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada"];
-const FINALIZADOS = ["Resuelta", "Cerrada"];
+const ESTADOS = ["Nueva", "Asignada", "En atención", "Resuelta", "Cerrada", "Cancelada"];
+const FINALIZADOS = ["Resuelta", "Cerrada", "Cancelada"];
 const POR_PAGINA = 10;
 
 /** Vista del solicitante: solo los casos que registró, con lo que requiere su atención. */
@@ -70,7 +70,7 @@ export function MisSolicitudes({ casos, nombre, tituloRef, onEjemplos }: { casos
         <p>Cuando tengas un problema con un acceso o un equipo, regístralo aquí y sigue su atención hasta el cierre.</p>
         <div className="empty-actions">
           <Button asChild><a href="#/nueva"><Plus /> Registrar una solicitud</a></Button>
-          {casos.length === 0 && <Button type="button" variant="outline" onClick={onEjemplos}>Cargar ejemplos</Button>}
+          {casos.length === 0 && process.env.NEXT_PUBLIC_MESA_MODE !== "oracle" && <Button type="button" variant="outline" onClick={onEjemplos}>Cargar ejemplos</Button>}
         </div>
       </div>
       : filtradas.length === 0 ? <div className="empty">
