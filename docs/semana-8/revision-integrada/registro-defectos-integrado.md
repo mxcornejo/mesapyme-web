@@ -18,4 +18,8 @@ Las 22 pruebas Java y las 17 pruebas del modelo web y seis de autenticación y a
 
 El código del callback devuelve el mismo 401 ante varias condiciones: datos de flujo ausentes o distintos, rechazo del intercambio del código, o validación fallida del token. El código usa una sola cookie de flujo por navegador; iniciar un segundo acceso antes de terminar el primero puede reemplazarla. Esto es una hipótesis verificable, no una causa demostrada del error observado en Chrome normal. Para distinguir las causas hace falta reproducir el flujo y observar en qué etapa falla, sin registrar códigos, cookies ni tokens.
 
-La consola EC2 mostró el 14 de diciembre la instancia activa y gráficos de CPU y red de CloudWatch. Los valores visibles en los ejes del gráfico no son mediciones individuales; no se han usado como resultados de rendimiento. Aún no se ha obtenido una medición de memoria ni el p95 de CP-43.
+La consola EC2 mostró el 14 de diciembre la instancia activa y gráficos de CPU y red de CloudWatch. Los valores visibles en los ejes del gráfico no son mediciones individuales; no se han usado como resultados de rendimiento. CP-43 registró un p95 de 381 ms al cambiar filtros. Queda pendiente la medición de memoria.
+
+### Repetición del acceso el 14 de diciembre
+
+Al recargar el portal en Chrome apareció la pantalla de acceso. Al seleccionar «Ingresar con Microsoft» se recuperó la sesión administrativa sin introducir credenciales. Se observaron 16 solicitudes abiertas y una alerta pendiente para el caso 23 con el seguimiento anterior. D-I01 no se reprodujo en este intento. Sigue pendiente una prueba desde una sesión limpia en el perfil afectado. La repetición local con Node 22.23.3 pasó las 23 pruebas web, incluidos los rechazos de estado incorrecto en acceso y recuperación.
