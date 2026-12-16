@@ -26,13 +26,13 @@ async function callback(mode,error,invalid=false){
  const call=(route,query='',headers={})=>api.GET(new NextRequest(origin+'/api/mesa/'+route+query,{headers}),
   {params:Promise.resolve({ruta:[route]})});
  const start=await call(mode);
- const flow=start.cookies.get('__Host-mesa-flow');
+ const flow=start.cookies.get('__Host-mesa-flow-'+stateOf(start));
  assert.ok(flow.secure && flow.httpOnly);
  const state=new URL(start.headers.get('location')).searchParams.get('state');
  assert.ok(state);
  const result=await call('callback','?'+new URLSearchParams({state:invalid?'incorrecto':state,
   error:'access_denied',error_description:error}),{cookie:flow.name+'='+flow.value});
- assert.equal(calls.length,2);
+ assert.equal(calls.length,invalid?1:2);
  assert.ok(calls.every(url=>url.includes('/B2C_1_'+mode+'/')));
  return result;
 }
@@ -43,7 +43,7 @@ test('Olvido en login deriva al flujo de recuperación',async()=>{
 test('Cancelar recuperación vuelve al portal y descarta el flujo',async()=>{
  const res=await callback('reset','AADB2C90091');
  assert.equal(res.headers.get('location'),origin+'/');
- assert.equal(res.cookies.get('__Host-mesa-flow').maxAge,0);
+ assert.equal(res.cookies.getAll().find(c=>c.name.startsWith('__Host-mesa-flow-')).maxAge,0);
 });
 for(const [mode,code] of [['login','AADB2C90118'],['reset','AADB2C90091']]){
  test('Rechaza estado incorrecto en '+mode,async()=>{
@@ -81,3 +81,81 @@ test('AUT6 impide que un técnico modifique políticas antes de llamar a configu
  assert.equal(res.status,403);
  assert.deepEqual(requests,[solic+'/api/yo']);
 });
+
+const getRoute=(route,query='',cookie='')=>api.GET(
+ new NextRequest(origin+'/api/mesa/'+route+query,{headers:{cookie}}),
+ {params:Promise.resolve({ruta:[route]})});
+const stateOf=res=>new URL(res.headers.get('location')).searchParams.get('state');
+const cancelQuery=res=>'?'+new URLSearchParams({state:stateOf(res),error:'access_denied',error_description:'AADB2C90091'});
+test('D-I01: un segundo inicio no invalida el retorno pendiente de la primera pestaña',async()=>{
+ for(const mode of ['login','reset']){
+  const first=await getRoute('login');
+  const second=await getRoute(mode,'',first.cookies.toString());
+  const jar=new Map([...first.cookies.getAll(),...second.cookies.getAll()].map(c=>[c.name,c.value]));
+  for(const start of [first,second]){
+   const result=await getRoute('callback',cancelQuery(start),Array.from(jar,([k,v])=>k+'='+v).join('; '));
+   assert.equal(result.status,307);
+   const cleared=result.cookies.getAll().find(c=>c.maxAge===0);
+   assert.ok(jar.delete(cleared.name));
+   assert.equal(result.cookies.has('__Host-mesa'),false);
+  }
+ }
+});
+test('D-I01: sin estado válido no inicia sesión y solo comunica la etapa',async()=>{
+ const start=await getRoute('login');
+ const result=await getRoute('callback',cancelQuery(start));
+ assert.equal(result.status,401);
+ assert.equal(result.headers.get('X-Mesa-Stage'),'flow');
+ assert.deepEqual(await result.json(),{error:401,referencia:'MP01'});
+ assert.equal(result.cookies.getAll().length,0);
+});
+test('D-I01: limita intentos pendientes sin eliminar la sesión activa',async()=>{
+ const cookies=Array.from({length:6},(_,i)=>'__Host-mesa-flow-'+i+'=pendiente');
+ const start=await getRoute('login','',[...cookies,'__Host-mesa=activa'].join('; '));
+ assert.equal(start.cookies.getAll().filter(c=>c.maxAge===0).length,1);
+ assert.equal(start.cookies.has('__Host-mesa'),false);
+});
+test('D-I01: el primer acceso completa la sesión con un segundo intento pendiente',async()=>{
+ const crypto=require('node:crypto');
+ const {publicKey,privateKey}=crypto.generateKeyPairSync('rsa',{modulusLength:2048});
+ const first=await getRoute('login');
+ const second=await getRoute('login','',first.cookies.toString());
+ const nonce=new URL(first.headers.get('location')).searchParams.get('nonce');
+ const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+ const head=encode({alg:'RS256',kid:'local'});
+ const body=encode({nonce,iss:issuer,aud:env.ENTRA_CLIENT_ID,tfp:env.B2C_POLICY,
+  sub:'prueba',exp:Math.floor(Date.now()/1000)+300});
+ const signed=head+'.'+body;
+ const signature=crypto.sign('RSA-SHA256',Buffer.from(signed),privateKey).toString('base64url');
+ const local={};
+ const mock=async url=>{
+  if(url===issuer+'/token')return Response.json({id_token:signed+'.'+signature});
+  if(url===issuer+'/keys')return Response.json({keys:[{...publicKey.export({format:'jwk'}),kid:'local'}]});
+  return mockDiscovery(url);
+ };
+ new Function('exports','require','process','fetch',source)(local,require,{env},mock);
+ const cookie=[first.cookies.toString(),second.cookies.toString()].join('; ');
+ const req=new NextRequest(origin+'/api/mesa/callback?code=prueba&state='+stateOf(first),{headers:{cookie}});
+ const res=await local.GET(req,{params:Promise.resolve({ruta:['callback']})});
+ assert.equal(res.status,307);
+ assert.ok(res.cookies.get('__Host-mesa').httpOnly);
+ assert.equal(res.cookies.get('__Host-mesa-flow-'+stateOf(first)).maxAge,0);
+ assert.equal(res.cookies.has('__Host-mesa-flow-'+stateOf(second)),false);
+});
+
+for(const [category,ref] of [['invalid_client','MP04'],['invalid_grant','MP05'],['other','MP03']]){
+ test('D-I01: referencia segura de intercambio '+ref,async()=>{
+  const start=await getRoute('login');
+  const local={};
+  const mock=async url=>url===issuer+'/token'
+   ?Response.json({error:category,error_description:'dato privado'},{status:400}):mockDiscovery(url);
+  new Function('exports','require','process','fetch',source)(local,require,{env},mock);
+  const req=new NextRequest(origin+'/api/mesa/callback?code=prueba&state='+stateOf(start),
+   {headers:{cookie:start.cookies.toString()}});
+  const res=await local.GET(req,{params:Promise.resolve({ruta:['callback']})});
+  assert.equal(res.status,401);
+  assert.deepEqual(await res.json(),{error:401,referencia:ref});
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  assert.equal(res.cookies.has('__Host-mesa'),false);
+ });
+}
